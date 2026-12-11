@@ -1,3 +1,6 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { ask } from '../ai/old_ai.js';
 import { db, save } from '../../lib/db.js';
 import { numOf } from '../../lib/utils.js';
@@ -514,6 +517,79 @@ export default [
 │
 ╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`
       );
+    }
+  },
+
+  // 12. اختصارات روابط المنصات السريعة
+  {
+    name: 'اختصارات',
+    aliases: ['روابط_المنصه', 'منصه', 'shortlinks'],
+    category: 'tools',
+    desc: 'عرض الروابط المختصرة السريعة للموقع ولوحة التحكم وصفحة الربط',
+    usage: ['.اختصارات'],
+    async run({ reply, react }) {
+      await react('🔗');
+      const base = `https://${process.env.RAILWAY_PUBLIC_DOMAIN || 'noandno1-production.up.railway.app'}`;
+      return reply(
+`╭━━━〔 🔗 *الاختصارات السريعة لمنصة NO & NO* 〕━━━╮
+│
+│ 🌐 *الموقع العام:*
+│    ${base}/go
+│ 👑 *لوحة التحكم والمطور:*
+│    ${base}/d  (أو ${base}/vip)
+│ 📷 *صفحة الربط المباشر (QR):*
+│    ${base}/link  (أو ${base}/pair)
+│ 🤖 *تنصيب بوت فرعي:*
+│    ${base}/sub
+│
+╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`
+      );
+    }
+  },
+
+  // 13. وضع الطوارئ (قفل البوت للمطور فقط بضغطة واحدة)
+  {
+    name: 'طوارئ',
+    aliases: ['lockdown', 'قفل_البوت'],
+    category: 'tools',
+    owner: true,
+    desc: 'تفعيل أو إيقاف وضع الطوارئ (يرد على المطور فقط) — للمطور فقط',
+    usage: ['.طوارئ', '.طوارئ فتح'],
+    async run({ args, reply, react }) {
+      if (!db.settings) db.settings = {};
+      const a = (args[0] || '').trim().toLowerCase();
+      const unlock = ['فتح', 'off', 'ايقاف', 'open'].includes(a) || (a === '' && db.settings.mode === 'private');
+      db.settings.mode = unlock ? 'public' : 'private';
+      save();
+      await react(unlock ? '🔓' : '🔒');
+      return reply(
+        unlock
+          ? '🔓 *تم إيقاف وضع الطوارئ!* البوت الآن في الوضع العام ويرد على الجميع.'
+          : '🔒 *تم تفعيل وضع الطوارئ!* البوت الآن مغلق ولن يرد إلا على المطور الأساسي فقط.'
+      );
+    }
+  },
+
+  // 14. تنظيف شامل للكاش والملفات المؤقتة (للمطور فقط)
+  {
+    name: 'تنظيف_شامل',
+    aliases: ['deep_clean', 'تنظيف_السيرفر'],
+    category: 'tools',
+    owner: true,
+    desc: 'تنظيف الملفات المؤقتة وتحرير الذاكرة فوراً — للمطور فقط',
+    usage: ['.تنظيف_شامل'],
+    async run({ reply, react }) {
+      await react('🧹');
+      let count = 0;
+      const tmpDir = path.join(os.tmpdir(), 'no-and-no-bot');
+      if (fs.existsSync(tmpDir)) {
+        for (const f of fs.readdirSync(tmpDir)) {
+          try { fs.unlinkSync(path.join(tmpDir, f)); count++; } catch {}
+        }
+      }
+      if (global.gc) try { global.gc(); } catch {}
+      const ramMb = Math.round(process.memoryUsage().rss / 1024 / 1024);
+      return reply(`🧹 *تم التنظيف الشامل بنجاح!*\n📁 الملفات المؤقتة المحذوفة: *${count}*\n🧠 استهلاك الذاكرة الحالي: *${ramMb} MB*`);
     }
   }
 ];
