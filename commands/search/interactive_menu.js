@@ -27,7 +27,7 @@ export default [
           buttons: [
             { type: 'quick_reply', display_text: '🆕 دليل الميزات', id: '.جديد' },
             { type: 'quick_reply', display_text: '🔊 استيكر صوتي', id: '.استيكر_صوتي' },
-            { type: 'cta_url', display_text: '🌐 المنصة السحابية', url: 'https://noandno-production.up.railway.app' }
+            { type: 'cta_url', display_text: '🌐 المنصة السحابية', url: `https://${process.env.RAILWAY_PUBLIC_DOMAIN || 'noandno1-production.up.railway.app'}` }
           ]
         },
         {
