@@ -560,6 +560,14 @@ async function start() {
           }
         }, 4000);
 
+        // 🔑 رفع مفاتيح التشفير الأولية تلقائياً إذا كانت الجلسة مستعادة حديثاً بدون ملفات pre-key
+        try {
+          const sFiles = fs.existsSync(SESSION_DIR) ? fs.readdirSync(SESSION_DIR).length : 0;
+          if (sFiles < 10 && typeof sock.uploadPreKeys === 'function') {
+            sock.uploadPreKeys(30).then(() => console.log('🔑 [تشفير] تم رفع مفاتيح pre-keys للجلسة بنجاح.')).catch(() => {});
+          }
+        } catch {}
+
         // 🔗 مزامنة LIDs الخاصة بالمطورين (مؤجل 8 ثوانٍ)
         setTimeout(async () => {
           try {
