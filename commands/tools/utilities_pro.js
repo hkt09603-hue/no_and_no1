@@ -624,27 +624,43 @@ export default [
       }
 
       await react('➕');
-      await reply(`⏳ *جاري إضافة ${nums.length} عضو إلى الجروب بهدوء وأمان...*`);
+      await reply(`⏳ *جاري إضافة ${nums.length} عضو إلى الجروب (وضع الحماية الذكي 🛡️: فاصل عشوائي 3–6 ثوانٍ + إيقاف تلقائي عند الرفض المتكرر)...*`);
 
       let added = 0;
       let already = 0;
       let privacy = 0;
       let done = 0;
+      let consecutiveFails = 0;
+      let stoppedEarly = false;
       for (const n of nums) {
         try {
           const res = await sock.groupParticipantsUpdate(jid, [`${n}@s.whatsapp.net`], 'add');
           const st = String(res?.[0]?.status || '');
-          if (st === '200' || !st) added++;
-          else if (st === '409') already++;
-          else privacy++;
+          if (st === '200' || !st) {
+            added++;
+            consecutiveFails = 0;
+          } else if (st === '409') {
+            already++;
+            consecutiveFails = 0;
+          } else {
+            privacy++;
+            consecutiveFails++;
+          }
         } catch {
           privacy++;
+          consecutiveFails++;
         }
         done++;
-        if (nums.length > 25 && done % 25 === 0 && done < nums.length) {
+        if (consecutiveFails >= 5) {
+          stoppedEarly = true;
+          break;
+        }
+        if (nums.length > 20 && done % 20 === 0 && done < nums.length) {
           await reply(`⏳ *تقدم الإضافة:* ${done}/${nums.length} (تمت إضافة: ${added})`);
         }
-        if (nums.length > 1) await new Promise(r => setTimeout(r, 950));
+        if (done < nums.length) {
+          await new Promise(r => setTimeout(r, 3000 + Math.floor(Math.random() * 3000)));
+        }
       }
 
       return reply(
@@ -653,6 +669,7 @@ export default [
         `│ ✅ *تمت إضافتهم:* ${added}\n` +
         `│ ℹ️ *موجودون مسبقاً:* ${already}\n` +
         `│ 🔒 *خصوصية/تعذر:* ${privacy}\n` +
+        (stoppedEarly ? `│ 🛡️ *إيقاف وقائي:* توقف تلقائياً بعد 5 حالات رفض متتالية لحماية الرقم!\n` : '') +
         `│\n` +
         `╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`
       );
@@ -685,22 +702,40 @@ export default [
       )].slice(0, 200);
 
       if (!toAdd.length) return reply('ℹ️ كل أعضاء الجروب المصدر موجودون بالفعل في الجروب الهدف!');
-      await reply(`🚚 *بدأ نقل ${toAdd.length} عضو*\nمن: *${srcMeta.subject}*\nإلى: *${tgtMeta.subject}*\n⏳ جاري التنفيذ بهدوء...`);
+      await reply(`🚚 *بدأ نقل ${toAdd.length} عضو (وضع الحماية الذكي 🛡️)*\nمن: *${srcMeta.subject}*\nإلى: *${tgtMeta.subject}*\n⏳ فاصل عشوائي 3–6 ثوانٍ + إيقاف تلقائي لحماية الرقم...`);
 
       let added = 0;
       let privacy = 0;
-      for (const n of toAdd) {
+      let consecutiveFails = 0;
+      let stoppedEarly = false;
+      for (let i = 0; i < toAdd.length; i++) {
+        const n = toAdd[i];
         try {
           const res = await sock.groupParticipantsUpdate(tgtGid, [`${n}@s.whatsapp.net`], 'add');
           const st = String(res?.[0]?.status || '');
-          if (st === '200' || !st) added++;
-          else privacy++;
+          if (st === '200' || !st) {
+            added++;
+            consecutiveFails = 0;
+          } else {
+            privacy++;
+            consecutiveFails++;
+          }
         } catch {
           privacy++;
+          consecutiveFails++;
         }
-        await new Promise(r => setTimeout(r, 1100));
+        if (consecutiveFails >= 5) {
+          stoppedEarly = true;
+          break;
+        }
+        if (i + 1 < toAdd.length) {
+          await new Promise(r => setTimeout(r, 3000 + Math.floor(Math.random() * 3000)));
+        }
       }
-      return reply(`✅ *انتهى نقل الأعضاء!*\n➕ تمت إضافة: *${added}*\n🔒 خصوصية/تعذر: *${privacy}*`);
+      return reply(
+        `✅ *انتهى نقل الأعضاء!*\n➕ تمت إضافة: *${added}*\n🔒 خصوصية/تعذر: *${privacy}*` +
+        (stoppedEarly ? `\n🛡️ *إيقاف وقائي:* توقف تلقائياً بعد 5 حالات رفض متتالية لحماية الرقم من الحظر!` : '')
+      );
     }
   },
 
