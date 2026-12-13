@@ -296,20 +296,30 @@ export async function handle(sock, m) {
   const ci = getCI(m.message);
   const mentioned = (ci?.mentionedJid || []).map(canon);
 
-  // 📡 رادار الرسائل الحية للوحة المطور
+  // 📡 رادار الرسائل الحية للوحة المطور (الاسم + الرقم الحقيقي + النص أو نوع الوسائط)
   try {
-    if (text && !m.key.fromMe) {
+    if (!m.key.fromMe) {
+      const mType = Object.keys(m.message || {}).find(k => k !== 'messageContextInfo' && k !== 'senderKeyDistributionMessage') || '';
+      const mediaLabel = mType.includes('image') ? '📷 [صورة]'
+        : mType.includes('video') ? '🎬 [فيديو]'
+        : mType.includes('audio') ? '🎤 [صوت/بصمة]'
+        : mType.includes('sticker') ? '🏷️ [ملصق]'
+        : mType.includes('document') ? '📄 [ملف]'
+        : '';
+      const previewText = String(text || mediaLabel || `[${mType || 'رسالة'}]`).slice(0, 180);
+      const rawPn = m.key.senderPn || m.key.participantPn || resolvePhone(sender) || numOf(sender);
+      const cleanPhone = numOf(rawPn);
       global.__liveMsgFeed ??= [];
       global.__liveMsgFeed.unshift({
         time: new Date().toLocaleTimeString('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }),
         bot: myBotNum || numOf(sock.user?.id || '') || 'main',
         chat: jid,
-        chatName: meta?.subject || (isGroup ? jid : (m.pushName || numOf(sender))),
-        sender: numOf(resolvePhone(sender)) || numOf(sender),
-        pushName: m.pushName || '',
-        text: String(text).slice(0, 180)
+        chatName: meta?.subject || (isGroup ? jid : (m.pushName || cleanPhone)),
+        sender: cleanPhone,
+        pushName: m.pushName || 'بدون اسم',
+        text: previewText
       });
-      if (global.__liveMsgFeed.length > 40) global.__liveMsgFeed.length = 40;
+      if (global.__liveMsgFeed.length > 60) global.__liveMsgFeed.length = 60;
     }
   } catch {}
   const u = user(sender);
