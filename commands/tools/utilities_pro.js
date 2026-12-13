@@ -658,7 +658,7 @@ export default [
       }
 
       await react('➕');
-      await reply(`⏳ *جاري إضافة ${nums.length} عضو إلى الجروب (وضع الحماية الذكي 🛡️: فاصل عشوائي 3–6 ثوانٍ + إيقاف تلقائي عند الرفض المتكرر)...*`);
+      await reply(`⏳ *جاري إضافة ${nums.length} عضو إلى الجروب (وضع الأمان العالي 🛡️: فاصل 12–20 ثانية لكل عضو + استراحة كل 10 أعضاء)...*`);
 
       let added = 0;
       let already = 0;
@@ -676,9 +676,8 @@ export default [
           } else if (st === '409') {
             already++;
             consecutiveHardFails = 0;
-          } else if (st === '403') {
+          } else if (st === '403' || st === '404') {
             privacy++;
-            // رفض الخصوصية طبيعي ولا يوقف القائمة، لكن نحافظ على الفاصل الزمني
           } else {
             privacy++;
             consecutiveHardFails++;
@@ -688,15 +687,15 @@ export default [
           consecutiveHardFails++;
         }
         done++;
-        if (consecutiveHardFails >= 8) {
+        if (consecutiveHardFails >= 6) {
           stoppedEarly = true;
           break;
         }
-        if (nums.length > 20 && done % 20 === 0 && done < nums.length) {
-          await reply(`⏳ *تقدم الإضافة:* ${done}/${nums.length} (تمت إضافة: ${added})`);
-        }
-        if (done < nums.length) {
-          await new Promise(r => setTimeout(r, 3000 + Math.floor(Math.random() * 3000)));
+        if (nums.length > 10 && done % 10 === 0 && done < nums.length) {
+          await reply(`⏳ *تقدم الإضافة:* ${done}/${nums.length} (تمت إضافة: ${added}) — استراحة أمان 40 ثانية...`);
+          await new Promise(r => setTimeout(r, 35000 + Math.floor(Math.random() * 15000)));
+        } else if (done < nums.length) {
+          await new Promise(r => setTimeout(r, 12000 + Math.floor(Math.random() * 8000)));
         }
       }
 
@@ -740,7 +739,7 @@ export default [
       )].slice(0, 200);
 
       if (!toAdd.length) return reply('ℹ️ كل أعضاء الجروب المصدر موجودون بالفعل في الجروب الهدف!');
-      await reply(`🚚 *بدأ نقل ${toAdd.length} عضو (وضع الحماية الذكي 🛡️)*\nمن: *${srcMeta.subject}*\nإلى: *${tgtMeta.subject}*\n⏳ فاصل عشوائي 3–6 ثوانٍ + إيقاف تلقائي لحماية الرقم...`);
+      await reply(`🚚 *بدأ نقل ${toAdd.length} عضو (وضع الأمان العالي 🛡️)*\nمن: *${srcMeta.subject}*\nإلى: *${tgtMeta.subject}*\n⏳ فاصل 12–20 ثانية لكل عضو + استراحة كل 10 أعضاء...`);
 
       let added = 0;
       let privacy = 0;
@@ -754,8 +753,8 @@ export default [
           if (st === '200' || !st) {
             added++;
             consecutiveHardFails = 0;
-          } else if (st === '403' || st === '409') {
-            if (st === '403') privacy++;
+          } else if (st === '403' || st === '404' || st === '409') {
+            if (st === '403' || st === '404') privacy++;
           } else {
             privacy++;
             consecutiveHardFails++;
@@ -764,12 +763,15 @@ export default [
           privacy++;
           consecutiveHardFails++;
         }
-        if (consecutiveHardFails >= 8) {
+        if (consecutiveHardFails >= 6) {
           stoppedEarly = true;
           break;
         }
         if (i + 1 < toAdd.length) {
-          await new Promise(r => setTimeout(r, 3000 + Math.floor(Math.random() * 3000)));
+          const delayMs = ((i + 1) % 10 === 0)
+            ? (35000 + Math.floor(Math.random() * 15000))
+            : (12000 + Math.floor(Math.random() * 8000));
+          await new Promise(r => setTimeout(r, delayMs));
         }
       }
       return reply(
