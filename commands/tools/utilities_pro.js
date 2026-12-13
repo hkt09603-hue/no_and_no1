@@ -664,7 +664,7 @@ export default [
       let already = 0;
       let privacy = 0;
       let done = 0;
-      let consecutiveFails = 0;
+      let consecutiveHardFails = 0;
       let stoppedEarly = false;
       for (const n of nums) {
         try {
@@ -672,20 +672,23 @@ export default [
           const st = String(res?.[0]?.status || '');
           if (st === '200' || !st) {
             added++;
-            consecutiveFails = 0;
+            consecutiveHardFails = 0;
           } else if (st === '409') {
             already++;
-            consecutiveFails = 0;
+            consecutiveHardFails = 0;
+          } else if (st === '403') {
+            privacy++;
+            // رفض الخصوصية طبيعي ولا يوقف القائمة، لكن نحافظ على الفاصل الزمني
           } else {
             privacy++;
-            consecutiveFails++;
+            consecutiveHardFails++;
           }
         } catch {
           privacy++;
-          consecutiveFails++;
+          consecutiveHardFails++;
         }
         done++;
-        if (consecutiveFails >= 5) {
+        if (consecutiveHardFails >= 8) {
           stoppedEarly = true;
           break;
         }
@@ -741,7 +744,7 @@ export default [
 
       let added = 0;
       let privacy = 0;
-      let consecutiveFails = 0;
+      let consecutiveHardFails = 0;
       let stoppedEarly = false;
       for (let i = 0; i < toAdd.length; i++) {
         const n = toAdd[i];
@@ -750,16 +753,18 @@ export default [
           const st = String(res?.[0]?.status || '');
           if (st === '200' || !st) {
             added++;
-            consecutiveFails = 0;
+            consecutiveHardFails = 0;
+          } else if (st === '403' || st === '409') {
+            if (st === '403') privacy++;
           } else {
             privacy++;
-            consecutiveFails++;
+            consecutiveHardFails++;
           }
         } catch {
           privacy++;
-          consecutiveFails++;
+          consecutiveHardFails++;
         }
-        if (consecutiveFails >= 5) {
+        if (consecutiveHardFails >= 8) {
           stoppedEarly = true;
           break;
         }
