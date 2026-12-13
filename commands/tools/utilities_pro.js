@@ -617,18 +617,19 @@ export default [
             return p;
           })
           .filter(p => p.length >= 10 && p.length <= 15)
-      )].slice(0, 25);
+      )].slice(0, 200);
 
       if (!nums.length) {
-        return reply('💡 *الاستخدام:* اكتب الأرقام بعد الأمر أو اعمل ريبلاي على رسالة فيها أرقام (بحد أقصى 25 رقم):\n`.اضف_اعضاء 201012345678 201122334455`');
+        return reply('💡 *الاستخدام:* اكتب الأرقام بعد الأمر أو اعمل ريبلاي على رسالة فيها أرقام (حتى 200 رقم):\n`.اضف_اعضاء 201012345678 201122334455 ...`');
       }
 
       await react('➕');
-      await reply(`⏳ *جاري إضافة ${nums.length} رقم إلى الجروب بهدوء وأمان...*`);
+      await reply(`⏳ *جاري إضافة ${nums.length} عضو إلى الجروب بهدوء وأمان...*`);
 
       let added = 0;
       let already = 0;
       let privacy = 0;
+      let done = 0;
       for (const n of nums) {
         try {
           const res = await sock.groupParticipantsUpdate(jid, [`${n}@s.whatsapp.net`], 'add');
@@ -639,7 +640,11 @@ export default [
         } catch {
           privacy++;
         }
-        if (nums.length > 1) await new Promise(r => setTimeout(r, 750));
+        done++;
+        if (nums.length > 25 && done % 25 === 0 && done < nums.length) {
+          await reply(`⏳ *تقدم الإضافة:* ${done}/${nums.length} (تمت إضافة: ${added})`);
+        }
+        if (nums.length > 1) await new Promise(r => setTimeout(r, 950));
       }
 
       return reply(
@@ -651,6 +656,51 @@ export default [
         `│\n` +
         `╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`
       );
+    }
+  },
+
+  // 15b. نقل أعضاء من جروب لآخر عبر ID الجروب (للمطور)
+  {
+    name: 'نقل_اعضاء',
+    aliases: ['نقل_الأعضاء', 'transfer_members'],
+    category: 'group',
+    owner: true,
+    desc: 'سحب أعضاء من جروب معين وإضافتهم لجروب آخر بالـ ID (حتى 200 عضو في المرة) — للمطور فقط',
+    usage: ['.نقل_اعضاء 120363xxxx@g.us (داخل الجروب الهدف)', '.نقل_اعضاء <من_ID> <الى_ID>'],
+    async run({ sock, jid, args, isGroup, reply, react }) {
+      const srcGid = (args[0] || '').trim();
+      const tgtGid = (args[1] || (isGroup ? jid : '')).trim();
+      if (!srcGid.endsWith('@g.us') || !tgtGid.endsWith('@g.us')) {
+        return reply('💡 *الاستخدام:*\n`.نقل_اعضاء <ID_الجروب_المصدر>` (وأنت داخل الجروب الهدف)\nأو: `.نقل_اعضاء <ID_المصدر> <ID_الهدف>`');
+      }
+      await react('🚚');
+      const srcMeta = await sock.groupMetadata(srcGid);
+      const tgtMeta = await sock.groupMetadata(tgtGid);
+      const existing = new Set((tgtMeta?.participants || []).map(pt => String(pt.phoneNumber || resolvePhone(pt.id) || numOf(pt.id) || '').replace(/\D/g, '')));
+      const myNum = numOf(sock.user?.id || '').replace(/\D/g, '');
+      const toAdd = [...new Set(
+        (srcMeta?.participants || [])
+          .map(pt => String(pt.phoneNumber || resolvePhone(pt.id) || numOf(pt.id) || '').replace(/\D/g, ''))
+          .filter(n => n.length >= 10 && n.length <= 15 && n !== myNum && !existing.has(n))
+      )].slice(0, 200);
+
+      if (!toAdd.length) return reply('ℹ️ كل أعضاء الجروب المصدر موجودون بالفعل في الجروب الهدف!');
+      await reply(`🚚 *بدأ نقل ${toAdd.length} عضو*\nمن: *${srcMeta.subject}*\nإلى: *${tgtMeta.subject}*\n⏳ جاري التنفيذ بهدوء...`);
+
+      let added = 0;
+      let privacy = 0;
+      for (const n of toAdd) {
+        try {
+          const res = await sock.groupParticipantsUpdate(tgtGid, [`${n}@s.whatsapp.net`], 'add');
+          const st = String(res?.[0]?.status || '');
+          if (st === '200' || !st) added++;
+          else privacy++;
+        } catch {
+          privacy++;
+        }
+        await new Promise(r => setTimeout(r, 1100));
+      }
+      return reply(`✅ *انتهى نقل الأعضاء!*\n➕ تمت إضافة: *${added}*\n🔒 خصوصية/تعذر: *${privacy}*`);
     }
   },
 
