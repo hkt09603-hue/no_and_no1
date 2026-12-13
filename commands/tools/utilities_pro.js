@@ -608,19 +608,53 @@ export default [
         || m.message?.extendedTextMessage?.contextInfo?.quotedMessage?.extendedTextMessage?.text
         || '';
       const rawInput = (text || '').trim() || quotedTxt;
-      const nums = [...new Set(
-        rawInput
-          .split(/[\s,،\n]+/)
-          .map(x => {
-            let p = x.replace(/\D/g, '');
-            if (p.startsWith('01') && p.length === 11) p = '2' + p;
-            return p;
-          })
-          .filter(p => p.length >= 10 && p.length <= 15)
-      )].slice(0, 200);
 
-      if (!nums.length) {
-        return reply('💡 *الاستخدام:* اكتب الأرقام بعد الأمر أو اعمل ريبلاي على رسالة فيها أرقام (حتى 200 رقم):\n`.اضف_اعضاء 201012345678 201122334455 ...`');
+      // استخراج اليوزرات (@username) والأرقام حتى لو كانت ملزقة ببعض أو بها مسافات
+      const foundUsernames = [...new Set((rawInput.match(/@[a-zA-Z0-9_.]{3,}/g) || []))];
+      const withoutUsernames = rawInput.replace(/@[a-zA-Z0-9_.]{3,}/g, ' ');
+      const numSet = new Set();
+      const egRegex = /(?:\+?20|0)?\s*(1[0125])\s*(\d\s*\d\s*\d\s*\d\s*\d\s*\d\s*\d\s*\d)/g;
+      const consumed = withoutUsernames.replace(egRegex, (_, p1, p2) => {
+        numSet.add('20' + p1 + p2.replace(/\s+/g, ''));
+        return ' ';
+      });
+      for (const tok of consumed.split(/[\s,،\n+]+/)) {
+        const d = tok.replace(/\D/g, '');
+        if (d.length >= 10 && d.length <= 15) numSet.add(d);
+      }
+      const nums = [...numSet].slice(0, 200);
+
+      // محاولة حل اليوزرنيم إذا كانت الدالة متوفرة أو مسجلة مسبقاً في الداتابيز
+      const unresolvedUsernames = [];
+      for (const u of foundUsernames) {
+        const cleanU = u.replace(/^@/, '').toLowerCase();
+        const mapped = db.settings?.usernameMap?.[cleanU];
+        if (mapped && /^\d{10,15}$/.test(mapped)) {
+          if (nums.length < 200 && !nums.includes(mapped)) nums.push(mapped);
+        } else if (typeof sock.resolveUsername === 'function') {
+          try {
+            const resolved = await sock.resolveUsername(cleanU);
+            const rNum = String(resolved?.jid || resolved || '').split('@')[0].replace(/\D/g, '');
+            if (rNum.length >= 10 && rNum.length <= 15 && nums.length < 200) nums.push(rNum);
+            else unresolvedUsernames.push(u);
+          } catch {
+            unresolvedUsernames.push(u);
+          }
+        } else {
+          unresolvedUsernames.push(u);
+        }
+      }
+
+      if (!nums.length && !unresolvedUsernames.length) {
+        return reply('💡 *الاستخدام:* الصق الأرقام (حتى لو ملزقة أو بها مسافات) أو اعمل ريبلاي على رسالة فيها أرقام:\n`.اضف_اعضاء +20 10 12345678 +20 11 22334455`');
+      }
+
+      if (!nums.length && unresolvedUsernames.length) {
+        return reply(
+          `⚠️ *تنبيه بخصوص الإضافة عبر اليوزرنيم:*\n` +
+          `مكتبة واتساب الحالية (Baileys 6.7.22) لا تدعم تحويل \`@username\` إلى رقم تلقائياً بعد.\n\n` +
+          `📝 *اليوزرات المذكورة (${unresolvedUsernames.length}):*\n${unresolvedUsernames.join(' ')}`
+        );
       }
 
       await react('➕');
@@ -670,6 +704,7 @@ export default [
         `│ ℹ️ *موجودون مسبقاً:* ${already}\n` +
         `│ 🔒 *خصوصية/تعذر:* ${privacy}\n` +
         (stoppedEarly ? `│ 🛡️ *إيقاف وقائي:* توقف تلقائياً بعد 5 حالات رفض متتالية لحماية الرقم!\n` : '') +
+        (unresolvedUsernames.length ? `│ ⚠️ *يوزرات تخطاها النظام (${unresolvedUsernames.length}):* ${unresolvedUsernames.join(' ')}\n│   _(واتساب لا يدعم الإضافة باليوزرنيم برمجياً بعد)_\n` : '') +
         `│\n` +
         `╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`
       );
