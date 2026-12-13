@@ -658,7 +658,7 @@ export default [
       }
 
       await react('➕');
-      await reply(`⏳ *جاري إضافة ${nums.length} عضو إلى الجروب (وضع الأمان العالي 🛡️: فاصل 12–20 ثانية لكل عضو + استراحة كل 10 أعضاء)...*`);
+      await reply(`⏳ *جاري إضافة ${nums.length} عضو إلى الجروب (وضع الحماية القصوى 🛡️: فاصل 45–75 ثانية لكل عضو + استراحة 3–4 دقائق كل 5 أعضاء)...*`);
 
       let added = 0;
       let already = 0;
@@ -691,11 +691,13 @@ export default [
           stoppedEarly = true;
           break;
         }
-        if (nums.length > 10 && done % 10 === 0 && done < nums.length) {
-          await reply(`⏳ *تقدم الإضافة:* ${done}/${nums.length} (تمت إضافة: ${added}) — استراحة أمان 40 ثانية...`);
-          await new Promise(r => setTimeout(r, 35000 + Math.floor(Math.random() * 15000)));
-        } else if (done < nums.length) {
-          await new Promise(r => setTimeout(r, 12000 + Math.floor(Math.random() * 8000)));
+        if (done < nums.length) {
+          if (done % 5 === 0) {
+            await reply(`⏳ *تقدم الإضافة:* ${done}/${nums.length} (تمت إضافة: ${added}) — استراحة أمان 3–4 دقائق...`);
+            await new Promise(r => setTimeout(r, 180000 + Math.floor(Math.random() * 60000)));
+          } else {
+            await new Promise(r => setTimeout(r, 45000 + Math.floor(Math.random() * 30000)));
+          }
         }
       }
 
@@ -739,7 +741,7 @@ export default [
       )].slice(0, 200);
 
       if (!toAdd.length) return reply('ℹ️ كل أعضاء الجروب المصدر موجودون بالفعل في الجروب الهدف!');
-      await reply(`🚚 *بدأ نقل ${toAdd.length} عضو (وضع الأمان العالي 🛡️)*\nمن: *${srcMeta.subject}*\nإلى: *${tgtMeta.subject}*\n⏳ فاصل 12–20 ثانية لكل عضو + استراحة كل 10 أعضاء...`);
+      await reply(`🚚 *بدأ نقل ${toAdd.length} عضو (وضع الحماية القصوى 🛡️)*\nمن: *${srcMeta.subject}*\nإلى: *${tgtMeta.subject}*\n⏳ فاصل 45–75 ثانية لكل عضو + استراحة 3–4 دقائق كل 5 أعضاء...`);
 
       let added = 0;
       let privacy = 0;
@@ -768,9 +770,9 @@ export default [
           break;
         }
         if (i + 1 < toAdd.length) {
-          const delayMs = ((i + 1) % 10 === 0)
-            ? (35000 + Math.floor(Math.random() * 15000))
-            : (12000 + Math.floor(Math.random() * 8000));
+          const delayMs = ((i + 1) % 5 === 0)
+            ? (180000 + Math.floor(Math.random() * 60000))
+            : (45000 + Math.floor(Math.random() * 30000));
           await new Promise(r => setTimeout(r, delayMs));
         }
       }
