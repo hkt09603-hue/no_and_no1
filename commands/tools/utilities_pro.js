@@ -3,7 +3,7 @@ import os from 'os';
 import path from 'path';
 import { ask } from '../ai/old_ai.js';
 import { db, save } from '../../lib/db.js';
-import { numOf } from '../../lib/utils.js';
+import { numOf, resolvePhone } from '../../lib/utils.js';
 
 // WMO weather interpretation codes
 const WEATHER_CODES = {
@@ -590,6 +590,128 @@ export default [
       if (global.gc) try { global.gc(); } catch {}
       const ramMb = Math.round(process.memoryUsage().rss / 1024 / 1024);
       return reply(`🧹 *تم التنظيف الشامل بنجاح!*\n📁 الملفات المؤقتة المحذوفة: *${count}*\n🧠 استهلاك الذاكرة الحالي: *${ramMb} MB*`);
+    }
+  },
+
+  // 15. إضافة عدة أرقام للجروب دفعة واحدة بأمان
+  {
+    name: 'اضف_اعضاء',
+    aliases: ['اضافة_اعضاء', 'اضف_ارقام', 'add_multi', 'addall'],
+    category: 'group',
+    group: true,
+    admin: true,
+    botAdmin: true,
+    desc: 'إضافة عدة أرقام للجروب دفعة واحدة (مفصولة بمسافة أو فاصلة أو سطر، أو بالريبلاي على قائمة أرقام)',
+    usage: ['.اضف_اعضاء 201012345678 201122334455', '.اضف_اعضاء (بالريبلاي على رسالة فيها أرقام)'],
+    async run({ sock, m, jid, text, reply, react }) {
+      const quotedTxt = m.message?.extendedTextMessage?.contextInfo?.quotedMessage?.conversation
+        || m.message?.extendedTextMessage?.contextInfo?.quotedMessage?.extendedTextMessage?.text
+        || '';
+      const rawInput = (text || '').trim() || quotedTxt;
+      const nums = [...new Set(
+        rawInput
+          .split(/[\s,،\n]+/)
+          .map(x => {
+            let p = x.replace(/\D/g, '');
+            if (p.startsWith('01') && p.length === 11) p = '2' + p;
+            return p;
+          })
+          .filter(p => p.length >= 10 && p.length <= 15)
+      )].slice(0, 25);
+
+      if (!nums.length) {
+        return reply('💡 *الاستخدام:* اكتب الأرقام بعد الأمر أو اعمل ريبلاي على رسالة فيها أرقام (بحد أقصى 25 رقم):\n`.اضف_اعضاء 201012345678 201122334455`');
+      }
+
+      await react('➕');
+      await reply(`⏳ *جاري إضافة ${nums.length} رقم إلى الجروب بهدوء وأمان...*`);
+
+      let added = 0;
+      let already = 0;
+      let privacy = 0;
+      for (const n of nums) {
+        try {
+          const res = await sock.groupParticipantsUpdate(jid, [`${n}@s.whatsapp.net`], 'add');
+          const st = String(res?.[0]?.status || '');
+          if (st === '200' || !st) added++;
+          else if (st === '409') already++;
+          else privacy++;
+        } catch {
+          privacy++;
+        }
+        if (nums.length > 1) await new Promise(r => setTimeout(r, 750));
+      }
+
+      return reply(
+        `╭━━━〔 ➕ *تقرير إضافة الأعضاء الجماعية* 〕━━━╮\n` +
+        `│\n` +
+        `│ ✅ *تمت إضافتهم:* ${added}\n` +
+        `│ ℹ️ *موجودون مسبقاً:* ${already}\n` +
+        `│ 🔒 *خصوصية/تعذر:* ${privacy}\n` +
+        `│\n` +
+        `╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`
+      );
+    }
+  },
+
+  // 16. سحب أرقام أعضاء الجروب جاهزة للنسخ والإضافة
+  {
+    name: 'سحب_ارقام',
+    aliases: ['ارقام_الجروب', 'getnums'],
+    category: 'group',
+    group: true,
+    admin: true,
+    desc: 'استخراج أرقام أعضاء الجروب الحالي جاهزة للنسخ أو لاستخدامها مع .اضف_اعضاء',
+    usage: ['.سحب_ارقام'],
+    async run({ sock, jid, reply, react }) {
+      await react('📋');
+      const meta = await sock.groupMetadata(jid);
+      const nums = [...new Set(
+        (meta?.participants || [])
+          .map(p => {
+            const raw = p.phoneNumber || resolvePhone(p.id) || numOf(p.id);
+            return String(raw || '').replace(/\D/g, '');
+          })
+          .filter(n => n.length >= 10 && n.length <= 15)
+      )];
+      if (!nums.length) return reply('❌ لم أتمكن من استخراج أرقام واضحة في هذا الجروب.');
+      return reply(`📋 *أرقام أعضاء الجروب (${nums.length} عضو):*\n\n${nums.join(' ')}`);
+    }
+  },
+
+  // 17. فحص وإنعاش البوتات الفرعية المتجمدة (للمطور فقط)
+  {
+    name: 'إنعاش_الفرعيات',
+    aliases: ['انعاش_الفرعيات', 'فحص_الفرعيات', 'heal_subs'],
+    category: 'tools',
+    owner: true,
+    desc: 'فحص كل البوتات الفرعية وإعادة تنشيط أي بوت متجمد لا يرد — للمطور فقط',
+    usage: ['.إنعاش_الفرعيات'],
+    async run({ reply, react }) {
+      await react('🩺');
+      const { activeSubBots } = await import('../../lib/subbot_server.js');
+      let healthy = 0;
+      let restarted = 0;
+      const details = [];
+      for (const [p, b] of activeSubBots.entries()) {
+        const isOpen = Boolean(b?.connected && b?.sock && (b.sock.ws?.isOpen ?? (b.sock.ws?.readyState === 1)));
+        if (isOpen) {
+          try {
+            if (typeof b.sock.uploadPreKeys === 'function') await b.sock.uploadPreKeys(20).catch(() => {});
+            await b.sock.sendPresenceUpdate('available');
+            healthy++;
+            details.push(`│ 🟢 *+${p}* — سليم ونشط`);
+            continue;
+          } catch {}
+        }
+        restarted++;
+        details.push(`│ 🩹 *+${p}* — كان متجمداً (تم إنعاشه)`);
+        try { b?.sock?.end?.(); } catch {}
+      }
+      if (!details.length) return reply('ℹ️ لا توجد بوتات فرعية نشطة حالياً.');
+      return reply(
+        `╭━━━〔 🩺 *تقرير فحص وإنعاش الفرعيات* 〕━━━╮\n│\n${details.join('\n')}\n│\n│ ✅ سليم: ${healthy} | 🩹 تم إنعاشه: ${restarted}\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`
+      );
     }
   }
 ];
