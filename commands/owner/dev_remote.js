@@ -45,12 +45,4 @@ export default [
       if (!errs.length) return reply('✅ مفيش أخطاء مسجلة.');
       reply('🐞 *آخر الأخطاء*\n\n' + errs.map((e, i) => `${i + 1}. [${e.where}] ${e.message}`).join('\n\n'));
     } },
-
-  { name: 'صيانة', aliases: ['maintenance'], desc: 'تفعيل/إيقاف وضع الصيانة (البوت يرد عليك بس)',
-    async run({ args, reply }) {
-      const a = (args[0] || '').toLowerCase();
-      if (['تشغيل', 'on', 'start'].includes(a)) { db.settings.mode = 'private'; save(); return reply('🔧 وضع الصيانة *مفعّل*. البوت هيستجيب لك إنت بس.'); }
-      if (['ايقاف', 'إيقاف', 'off', 'stop'].includes(a)) { db.settings.mode = 'public'; save(); return reply('✅ وضع الصيانة *متوقف*. البوت رجع يشتغل للكل.'); }
-      reply(`الحالة الحالية: ${db.settings.mode === 'private' ? 'صيانة 🔧' : 'شغال 🟢'}\nاكتب: /صيانة تشغيل  أو  /صيانة ايقاف`);
-    } },
 ];

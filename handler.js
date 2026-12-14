@@ -32,6 +32,12 @@ setInterval(() => {
   for (const [k, t] of userCooldown.entries()) {
     if (now - t > 10000) userCooldown.delete(k);
   }
+  for (const [k, v] of groupSpamMap.entries()) {
+    if (now - (v?.t || v || 0) > 60000) groupSpamMap.delete(k);
+  }
+  for (const [k, t] of memberModeCooldown.entries()) {
+    if (now - t > 120000) memberModeCooldown.delete(k);
+  }
 }, 600000);
 
 export async function getMeta(sock, jid) {
@@ -271,6 +277,16 @@ export async function handle(sock, m) {
     const bn = numOf(b);
     return sn.includes(bn) || sn.includes(resolvePhone(b)) || b === sender || b === numOf(sender);
   });
+  // فك الحظر المؤقت المنتهي تلقائياً
+  if (isBanned && db.settings.tempBannedUntil) {
+    const sClean = numOf(resolvePhone(sender) || sender);
+    const expBan = db.settings.tempBannedUntil[sClean];
+    if (expBan && Date.now() >= expBan) {
+      delete db.settings.tempBannedUntil[sClean];
+      db.settings.banned = (db.settings.banned || []).filter(b => numOf(b) !== sClean);
+      save();
+    }
+  }
   if (!isOwner && !isCoOwner && isBanned) {
     if (isGroup && isBotAdmin) {
       sock.sendMessage(jid, { delete: m.key }).catch(() => {});
@@ -279,19 +295,47 @@ export async function handle(sock, m) {
     return;
   }
   if (isGroup && !isOwner && !isCoOwner && Array.isArray(db.settings?.bannedGroups) && db.settings.bannedGroups.includes(jid)) return;
+  if (isGroup && !isOwner && db.settings.groupWhitelistMode && !(db.settings.approvedGroups || []).includes(jid)) {
+    sock.groupLeave(jid).catch(() => {});
+    return;
+  }
+  if (!isOwner && !isCoOwner && !isAssistant && db.settings.maintenance && isCmd) {
+    return sock.sendMessage(jid, { text: db.settings.maintenanceMsg || '🔧 البوت في وضع الصيانة حالياً، سنعود قريباً!' }, { quoted: m }).catch(() => {});
+  }
   if (!isOwner && !isCoOwner && !isAssistant && db.settings.mode === 'private') {
     console.log(`🔒 تم تجاهل أمر من ${sender} لأن البوت في الوضع الخاص.`);
     return;
   }
 
-  // 🎯 وضع الرد الخاص بكل رقم منصَّب (أنا فقط / المشرفين فقط / الجميع)
+  // 🎯 وضع الرد الخاص بكل رقم منصَّب + نظام الأسطول والاشتراكات والكوتا والشبح
   const myBotNum = numOf(sock.user?.id || sock.authState?.creds?.me?.id || '');
+  global.__subBotStats ??= {};
+  const bStat = (global.__subBotStats[myBotNum] ??= { rx: 0, cmds: 0, ai: 0, todayCount: 0, day: new Date().toDateString() });
+  if (bStat.day !== new Date().toDateString()) { bStat.day = new Date().toDateString(); bStat.todayCount = 0; }
+  bStat.rx++;
+  const subCfg = (myBotNum && db.settings?.subBotConfigs?.[myBotNum]) || {};
+  if (subCfg.expiresAt && Date.now() > subCfg.expiresAt) {
+    db.settings.pausedSubBots ??= [];
+    if (!db.settings.pausedSubBots.includes(myBotNum)) {
+      db.settings.pausedSubBots.push(myBotNum);
+      save();
+    }
+    if (!isOwner) return;
+  }
+  if (subCfg.ghost && !isOwner) return;
+  if (subCfg.dailyQuota > 0 && isCmd && bStat.todayCount >= subCfg.dailyQuota && !isOwner) return;
   const isBotSelf = Boolean(m.key.fromMe || (myBotNum && sn.some(n => n === myBotNum || resolvePhone(n) === myBotNum)));
   if (!isOwner && Array.isArray(db.settings?.pausedSubBots) && myBotNum && db.settings.pausedSubBots.includes(myBotNum)) return;
   const botReplyMode = (myBotNum && db.settings?.botReplyMode?.[myBotNum]) || 'all';
   if (!isBotSelf && !isOwner) {
     if (botReplyMode === 'self') return;
     if (botReplyMode === 'admins' && (!isGroup || !isAdmin)) return;
+  }
+  if (isGroup && isCmd && db.settings.antiConflict && m.key?.id) {
+    global.__antiConflictHandled ??= new Set();
+    if (global.__antiConflictHandled.has(m.key.id)) return;
+    global.__antiConflictHandled.add(m.key.id);
+    setTimeout(() => global.__antiConflictHandled.delete(m.key.id), 10000);
   }
 
   const ci = getCI(m.message);
@@ -349,7 +393,7 @@ export async function handle(sock, m) {
   // الرد النظيف السريع مع الحفاظ التام على شريط القناة وزر (عرض القناة) الرسمي في واتساب
   const reply = async (t, mentions) => {
     console.log(`📤 [إرسال رد] إلى: ${jid} | المحتوى: ${String(t).slice(0, 40)}...`);
-    await humanize(sock, jid, 'composing', 100, 300);
+    await humanize(sock, jid, 'composing', db.settings?.smartThrottle ? 500 : 100, db.settings?.smartThrottle ? 1000 : 300);
 
     let textToSend = typeof t === 'string' ? t : String(t ?? '');
     const trimmed = textToSend.trim();
@@ -395,7 +439,27 @@ export async function handle(sock, m) {
   // ===== التوأم الرقمي للمطور في الخاص معطل بناءً على طلب المطور =====
 
   // ===== حماية المجموعات (قبل الأوامر) =====
+  if (isGroup && g) {
+    g.lastActiveAt = Date.now();
+    if (text && !m.key.fromMe) {
+      global.__groupMsgHistory ??= {};
+      const gh = (global.__groupMsgHistory[jid] ??= []);
+      gh.unshift({ name: m.pushName || numOf(sender), text: text.slice(0, 200) });
+      if (gh.length > 100) gh.length = 100;
+    }
+    if (text && g.silentReacts && !m.key.fromMe) {
+      const lower = text.toLowerCase();
+      for (const [w, em] of Object.entries(g.silentReacts)) {
+        if (lower.includes(w)) { sock.sendMessage(jid, { react: { text: em, key: m.key } }).catch(() => {}); break; }
+      }
+    }
+  }
   if (isGroup && !isAdmin && !isOwner) {
+    const sClean = numOf(resolvePhone(sender) || sender);
+    if ((g.quarantined || []).includes(sClean) || (g.shadowMuted || []).includes(sClean)) {
+      if (isBotAdmin) await sock.sendMessage(jid, { delete: m.key }).catch(() => {});
+      return;
+    }
     // حماية ضد الرسايل الثقيلة واللاج (Anti-Lag / Anti-Crash)
     const emojiMatches = text.match(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu);
     if (text.length > 4000 || (emojiMatches && emojiMatches.length >= 120)) {
@@ -616,9 +680,6 @@ export async function handle(sock, m) {
     }
   }
 
-  // ⛔ منع الرد التلقائي تماماً: البوت يرد فقط على الأوامر التي تبدأ بنقطة (.)
-  if (!isCmd) return;
-
   // ===== الردود التلقائية المخصصة لكل جروب =====
   if (isGroup && g?.autoReplies && !isCmd && !m.key.fromMe && text) {
     const lowerTxt = text.trim().toLowerCase();
@@ -658,6 +719,9 @@ export async function handle(sock, m) {
     }
     return;
   }
+
+  // ⛔ منع الرد التلقائي تماماً: البوت يرد فقط على الأوامر التي تبدأ بنقطة (.)
+  if (!isCmd) return;
 
   // تحديد البادئة المستخدمة (يدعم الأوامر ببادئة وبدون بادئة)
   let usedPrefix = '';
@@ -753,6 +817,12 @@ export async function handle(sock, m) {
 
   if (!isOwner && !isCoOwner && (db.settings.disabled || []).includes(cmd.name)) {
     return reply('🚫 هذا الأمر معطّل مؤقتاً من قِبل إدارة البوت.');
+  }
+  if (!isOwner && (db.settings.disabledSections || []).includes(cmd.section)) {
+    return reply('🚫 هذا القسم معطّل مؤقتاً من قِبل المطور.');
+  }
+  if (!isOwner && ((subCfg.blockedSections || []).includes(cmd.section) || (subCfg.blockedCmds || []).includes(cmd.name))) {
+    return reply('🚫 هذا الأمر أو القسم غير متاح على هذا البوت الفرعي.');
   }
 
   if (cmd.owner && !isOwner) {
@@ -881,6 +951,21 @@ export async function handle(sock, m) {
   }
 
   try {
+    bStat.cmds++;
+    bStat.todayCount++;
+    if (cmd.section === 'ai') bStat.ai++;
+    db.settings.commandUsage ??= {};
+    db.settings.commandUsage[cmd.name] = (db.settings.commandUsage[cmd.name] || 0) + 1;
+    if (cmd.owner) {
+      db.settings.auditLogs ??= [];
+      db.settings.auditLogs.unshift({
+        time: new Date().toLocaleTimeString('en-GB', { timeZone: 'Africa/Cairo', hour12: false }),
+        actor: numOf(resolvePhone(sender) || sender),
+        cmd: cmd.name,
+        chat: isGroup ? (meta?.subject || jid).slice(0, 20) : 'خاص'
+      });
+      if (db.settings.auditLogs.length > 30) db.settings.auditLogs.length = 30;
+    }
     const themeReaction = getThemeReaction();
     react(themeReaction || SECTION_REACTIONS[cmd.section] || '⚡');
     await cmd.run(c);
