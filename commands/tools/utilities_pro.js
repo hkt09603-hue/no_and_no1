@@ -535,8 +535,6 @@ export default [
 │
 │ 🌐 *الموقع العام:*
 │    ${base}/go
-│ 👑 *لوحة التحكم والمطور:*
-│    ${base}/d  (أو ${base}/vip)
 │ 📷 *صفحة الربط المباشر (QR):*
 │    ${base}/link  (أو ${base}/pair)
 │ 🤖 *تنصيب بوت فرعي:*
@@ -951,6 +949,83 @@ ${topLines}
       }
       save();
       return reply(`🛡️ *تم تعميم إعدادات حماية هذا الجروب على ${ids.length} جروب بنجاح!*`);
+    }
+  },
+
+  // 22. رادار البحث في الرسائل الحية (للمطور)
+  {
+    name: 'رادار_النصوص',
+    aliases: ['بحث_الرادار', 'chat_radar'],
+    category: 'tools',
+    owner: true,
+    desc: 'البحث عن أي كلمة أو رقم داخل سجل رسائل الرادار الحية — للمطور فقط',
+    usage: ['.رادار_النصوص رابط', '.رادار_النصوص 2010'],
+    async run({ text, reply, react }) {
+      const q = (text || '').trim().toLowerCase();
+      const feed = Array.isArray(global.__liveMsgFeed) ? global.__liveMsgFeed : [];
+      if (!feed.length) return reply('📡 الرادار فارغ حالياً.');
+      const hits = q
+        ? feed.filter(x => (x.text || '').toLowerCase().includes(q) || (x.sender || '').includes(q) || (x.pushName || '').toLowerCase().includes(q))
+        : feed;
+      if (!hits.length) return reply(`❌ لا توجد رسائل تطابق: *${q}*`);
+      await react('📡');
+      const lines = hits.slice(0, 15).map((x, i) => `│ ${i + 1}. *${x.pushName}* (${x.sender})\n│    💬 ${x.text}`).join('\n');
+      return reply(`╭━━━〔 📡 *نتائج رادار النصوص (${hits.length})* 〕━━━╮\n│\n${lines}\n│\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`);
+    }
+  },
+
+  // 23. إزالة علامة التوجيه (إعادة إرسال أي رسالة كرسالة أصلية نظيفة)
+  {
+    name: 'فك_التوجيه',
+    aliases: ['بدون_توجيه', 'clean_forward'],
+    category: 'tools',
+    desc: 'إعادة إرسال أي رسالة أو وسائط بالريبلاي بدون علامة (محوّلة) أو شريط القناة',
+    usage: ['.فك_التوجيه (بالريبلاي على أي رسالة)'],
+    async run({ sock, m, jid, reply, react }) {
+      const qm = m.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+      if (!qm) return reply('💡 اعمل ريبلاي على أي رسالة نصية أو صورة أو فيديو واكتب `.فك_التوجيه`.');
+      await react('✨');
+      const txt = qm.conversation || qm.extendedTextMessage?.text || qm.imageMessage?.caption || qm.videoMessage?.caption || '';
+      if (qm.imageMessage || qm.videoMessage || qm.audioMessage || qm.stickerMessage || qm.documentMessage) {
+        const { downloadMediaMessage } = await import('../../lib/baileys.js');
+        const buf = await downloadMediaMessage({ key: m.key, message: qm }, 'buffer', {}).catch(() => null);
+        if (buf) {
+          if (qm.imageMessage) return sock.sendMessage(jid, { image: buf, caption: txt });
+          if (qm.videoMessage) return sock.sendMessage(jid, { video: buf, caption: txt });
+          if (qm.audioMessage) return sock.sendMessage(jid, { audio: buf, mimetype: 'audio/mpeg', ptt: Boolean(qm.audioMessage.ptt) });
+          if (qm.stickerMessage) return sock.sendMessage(jid, { sticker: buf });
+          if (qm.documentMessage) return sock.sendMessage(jid, { document: buf, mimetype: qm.documentMessage.mimetype || 'application/octet-stream', fileName: qm.documentMessage.fileName || 'file' });
+        }
+      }
+      if (!txt) return reply('❌ لم أجد نصاً أو وسائط صالحة لإعادة إرسالها.');
+      return sock.sendMessage(jid, { text: txt });
+    }
+  },
+
+  // 24. كارت تعريفي فخم للجروب بالصورة والرابط والوصف
+  {
+    name: 'كارت_الجروب',
+    aliases: ['بطاقة_الجروب', 'group_card'],
+    category: 'group',
+    group: true,
+    desc: 'عرض كارت تعريفي أنيق للجروب بالصورة والرابط والوصف وعدد الأعضاء',
+    usage: ['.كارت_الجروب'],
+    async run({ sock, jid, reply, react }) {
+      await react('🪪');
+      const meta = await sock.groupMetadata(jid);
+      let inv = 'غير متاح (تحتاج صلاحية مشرف)';
+      try { inv = 'https://chat.whatsapp.com/' + await sock.groupInviteCode(jid); } catch {}
+      let pfp = null;
+      try { pfp = await sock.profilePictureUrl(jid, 'image'); } catch {}
+      const caption =
+        `╭━━━〔 🪪 *بطاقة الجروب الرسمية* 〕━━━╮\n` +
+        `│ 🏷️ *الاسم:* ${meta.subject || '—'}\n` +
+        `│ 👥 *الأعضاء:* ${(meta.participants || []).length}\n` +
+        `│ 🔗 *الرابط:* ${inv}\n` +
+        `│ 📝 *الوصف:*\n│ ${(meta.desc || 'لا يوجد وصف').slice(0, 220)}\n` +
+        `╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`;
+      if (pfp) return sock.sendMessage(jid, { image: { url: pfp }, caption }).catch(() => reply(caption));
+      return reply(caption);
     }
   }
 ];
