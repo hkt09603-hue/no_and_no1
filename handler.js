@@ -581,8 +581,8 @@ export async function handle(sock, m) {
     return await reply(content);
   };
 
-  // فحص مناداة البوت (بنقطة فقط مثل .بوت)
-  const normText = normAr(text);
+  // فحص مناداة البوت (بنقطة فقط مثل .بوت أو . بوت)
+  const normText = text.startsWith('.') ? normAr('.' + text.slice(1).trim()) : normAr(text);
   if (text.startsWith('.') && ['.بوت', '.bot', '.نو_اند_نو'].includes(normText)) {
     const theme = getActiveTheme();
     const banner = getThemeBanner();
