@@ -307,8 +307,9 @@ export async function handle(sock, m) {
         : mType.includes('document') ? '📄 [ملف]'
         : '';
       const previewText = String(text || mediaLabel || `[${mType || 'رسالة'}]`).slice(0, 180);
-      const rawPn = m.key.senderPn || m.key.participantPn || resolvePhone(sender) || numOf(sender);
-      const cleanPhone = numOf(rawPn);
+      const rawPn = (typeof sp !== 'undefined' && sp?.phoneNumber) || m.key.senderPn || m.key.participantPn || resolvePhone(sender) || numOf(sender);
+      const cleanNum = numOf(rawPn);
+      const cleanPhone = (String(rawPn).includes('@lid') || (cleanNum.length >= 14 && !cleanNum.startsWith('20'))) ? `LID:${cleanNum}` : `+${cleanNum}`;
       global.__liveMsgFeed ??= [];
       global.__liveMsgFeed.unshift({
         time: new Date().toLocaleTimeString('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }),
