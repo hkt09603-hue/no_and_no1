@@ -842,5 +842,115 @@ export default [
         `╭━━━〔 🩺 *تقرير فحص وإنعاش الفرعيات* 〕━━━╮\n│\n${details.join('\n')}\n│\n│ ✅ سليم: ${healthy} | 🩹 تم إنعاشه: ${restarted}\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`
       );
     }
+  },
+
+  // 18. تقرير وتحليل ذكي شامل للجروب
+  {
+    name: 'تقرير_الجروب',
+    aliases: ['تحليل_الجروب', 'group_report'],
+    category: 'group',
+    group: true,
+    admin: true,
+    desc: 'تقرير شامل لإحصائيات الجروب، المشرفين، حالة الحماية، وأكثر المتفاعلين',
+    usage: ['.تقرير_الجروب'],
+    async run({ sock, jid, g, reply, react }) {
+      await react('📊');
+      const meta = await sock.groupMetadata(jid);
+      const parts = meta?.participants || [];
+      const admins = parts.filter(p => p.admin).length;
+      const stats = g?.dailyStats || {};
+      const top = Object.entries(stats).sort((a, b) => b[1] - a[1]).slice(0, 5);
+      const topLines = top.length
+        ? top.map(([u, c], i) => `│   ${i + 1}. +${u} (${c} رسالة)`).join('\n')
+        : '│   لا يوجد تفاعل مسجل اليوم بعد';
+      const flag = v => v ? 'مفعل ✅' : 'معطل ⚪';
+
+      return reply(
+`╭━━━〔 📊 *التقرير الشامل: ${meta.subject || 'الجروب'}* 〕━━━╮
+│
+│ 👥 *الأعضاء:* ${parts.length} | 🛡️ *المشرفون:* ${admins}
+│ 🔗 *منع الروابط:* ${flag(g?.antilink)}
+│ 🛡️ *حماية المشرفين:* ${flag(g?.antidemote !== false)}
+│ 🌍 *منع الوهمي:* ${flag(g?.antifake)}
+│ ⚡ *مكافحة السبام:* ${flag(g?.antispam)}
+│
+│ 🏆 *أكثر الأعضاء تفاعلاً اليوم:*
+${topLines}
+│
+╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`
+      );
+    }
+  },
+
+  // 19. تذكير ذكي بالوقت (دقائق / ساعات)
+  {
+    name: 'تذكير',
+    aliases: ['منبه', 'remind'],
+    category: 'tools',
+    desc: 'ضبط تذكير تلقائي يصلك بعد مدة محددة (مثال: .تذكير 10د شيك على السيرفر)',
+    usage: ['.تذكير 10د نشر البوست', '.تذكير 1س مراجعة الجروب'],
+    async run({ sock, m, jid, args, reply, react }) {
+      const timeRaw = (args[0] || '').trim().toLowerCase();
+      const note = args.slice(1).join(' ').trim();
+      const match = timeRaw.match(/^(\d+)(د|س|ث|m|h|s)?$/i);
+      if (!match || !note) {
+        return reply('⏰ *الاستخدام:* `.تذكير <المدة> <النص>`\nأمثلة: `.تذكير 10د مراجعة الطلبات` أو `.تذكير 2س بث الجروب`');
+      }
+      const val = parseInt(match[1], 10);
+      const unit = (match[2] || 'د').toLowerCase();
+      const mult = ['س', 'h'].includes(unit) ? 3600000 : (['ث', 's'].includes(unit) ? 1000 : 60000);
+      const ms = Math.min(Math.max(val * mult, 5000), 24 * 3600000);
+      await react('⏰');
+      await reply(`⏰ *تم ضبط التذكير!* سأذكرك بعد *${val}${unit}* بـ: _${note}_`);
+      setTimeout(() => {
+        sock.sendMessage(jid, { text: `🔔 *تذكير مجدول لك:*\n📌 ${note}` }, { quoted: m }).catch(() => {});
+      }, ms);
+    }
+  },
+
+  // 20. رسالة بالتدمير الذاتي (تُحذف تلقائياً بعد X ثواني)
+  {
+    name: 'مؤقت_حذف',
+    aliases: ['تدمير_ذاتي', 'self_destruct'],
+    category: 'tools',
+    desc: 'إرسال رسالة تُحذف تلقائياً من الشات بعد عدد ثوانٍ محدد (5 إلى 120 ثانية)',
+    usage: ['.مؤقت_حذف 15 كود الخصم هو NO2030'],
+    async run({ sock, jid, args, reply }) {
+      const sec = Math.min(Math.max(parseInt(args[0], 10) || 15, 5), 120);
+      const msgTxt = args.slice(1).join(' ').trim();
+      if (!msgTxt) return reply('💣 *الاستخدام:* `.مؤقت_حذف <الثواني> <الرسالة>`\nمثال: `.مؤقت_حذف 15 رسالة سرية`');
+      const sent = await sock.sendMessage(jid, { text: `💣 *رسالة مؤقتة (ستُحذف بعد ${sec} ثانية):*\n\n${msgTxt}` });
+      if (sent?.key) {
+        setTimeout(() => {
+          sock.sendMessage(jid, { delete: sent.key }).catch(() => {});
+        }, sec * 1000);
+      }
+    }
+  },
+
+  // 21. نسخ إعدادات الحماية وتطبيقها على كل الجروبات (للمطور)
+  {
+    name: 'نسخ_اعدادات',
+    aliases: ['تعميم_الحماية', 'copy_settings'],
+    category: 'owner',
+    group: true,
+    owner: true,
+    desc: 'نسخ إعدادات حماية الجروب الحالي وتطبيقها على كل الجروبات دفعة واحدة — للمطور فقط',
+    usage: ['.نسخ_اعدادات'],
+    async run({ sock, g, reply, react }) {
+      await react('🛡️');
+      const groups = await sock.groupFetchAllParticipating();
+      const ids = Object.keys(groups || {});
+      if (!db.groups) db.groups = {};
+      for (const id of ids) {
+        if (!db.groups[id]) db.groups[id] = {};
+        db.groups[id].antilink = Boolean(g?.antilink);
+        db.groups[id].antidemote = g?.antidemote !== false;
+        db.groups[id].antifake = Boolean(g?.antifake);
+        db.groups[id].antispam = Boolean(g?.antispam);
+      }
+      save();
+      return reply(`🛡️ *تم تعميم إعدادات حماية هذا الجروب على ${ids.length} جروب بنجاح!*`);
+    }
   }
 ];
