@@ -5,6 +5,22 @@ import { ask } from '../ai/old_ai.js';
 import { db, save } from '../../lib/db.js';
 import { numOf, resolvePhone } from '../../lib/utils.js';
 
+async function getAllBotSocks(fallbackSock) {
+  const { activeSubBots, mainSocket } = await import('../../lib/subbot_server.js');
+  const map = new Map();
+  const addSock = (s) => {
+    if (!s?.user?.id) return;
+    const key = numOf(s.user.id);
+    if (key && !map.has(key)) map.set(key, s);
+  };
+  addSock(mainSocket || global.__activeMainSock);
+  addSock(fallbackSock);
+  for (const b of activeSubBots.values()) {
+    if (b?.connected && b?.sock) addSock(b.sock);
+  }
+  return [...map.values()];
+}
+
 // WMO weather interpretation codes
 const WEATHER_CODES = {
   0: '☀️ سماء صافية مشمسة',
@@ -1041,11 +1057,7 @@ ${topLines}
       const msg = (text || '').trim();
       if (!msg) return reply('📢 *الاستخدام:* `.بث_مخصص <نص الرسالة>`');
       await react('📢');
-      const { activeSubBots } = await import('../../lib/subbot_server.js');
-      const socks = [sock];
-      for (const [, b] of activeSubBots.entries()) {
-        if (b?.connected && b?.sock) socks.push(b.sock);
-      }
+      const socks = await getAllBotSocks(sock);
       const sentGroups = new Set();
       let ok = 0;
       for (const s of socks) {
@@ -1076,17 +1088,18 @@ ${topLines}
       const { downloadMediaMessage } = await import('../../lib/baileys.js');
       const buf = await downloadMediaMessage({ key: m.key, message: qm }, 'buffer', {}).catch(() => null);
       if (!buf) return reply('❌ تعذر تحميل الصورة.');
-      const { activeSubBots } = await import('../../lib/subbot_server.js');
+      const allSocks = await getAllBotSocks(sock);
       let updated = 0;
-      const allSocks = [sock];
-      for (const [, b] of activeSubBots.entries()) {
-        if (b?.connected && b?.sock) allSocks.push(b.sock);
-      }
       for (const s of allSocks) {
         const myJid = s.user?.id?.split(':')[0] + '@s.whatsapp.net';
-        await s.updateProfilePicture(myJid, buf).then(() => { updated++; }).catch(() => {});
+        let ok = await s.updateProfilePicture(myJid, buf).then(() => true).catch(() => false);
+        if (!ok && s.user?.lid) {
+          const myLid = s.user.lid.split(':')[0] + '@lid';
+          ok = await s.updateProfilePicture(myLid, buf).then(() => true).catch(() => false);
+        }
+        if (ok) updated++;
       }
-      return reply(`🖼️ *تم توحيد صورة البروفايل بنجاح في ${updated} بوت (أساسي + فرعيات)!*`);
+      return reply(`🖼️ *تم توحيد صورة البروفايل بنجاح في ${updated} من ${allSocks.length} بوت (أساسي + فرعيات)!*`);
     }
   },
 
@@ -1111,11 +1124,7 @@ ${topLines}
         db.settings.banned.push(target);
         save();
       }
-      const { activeSubBots } = await import('../../lib/subbot_server.js');
-      const allSocks = [sock];
-      for (const [, b] of activeSubBots.entries()) {
-        if (b?.connected && b?.sock) allSocks.push(b.sock);
-      }
+      const allSocks = await getAllBotSocks(sock);
       let kicked = 0;
       const tJid = `${target}@s.whatsapp.net`;
       for (const s of allSocks) {
@@ -1204,11 +1213,10 @@ ${topLines}
       const bio = (text || '').trim();
       if (!bio) return reply('📝 اكتب البايو الجديد: `.توحيد_البايو_الكل ⚡ NO & NO BOT`');
       await react('📝');
-      const { activeSubBots } = await import('../../lib/subbot_server.js');
-      const socks = [sock, ...[...activeSubBots.values()].filter(b => b?.connected && b?.sock).map(b => b.sock)];
+      const socks = await getAllBotSocks(sock);
       let ok = 0;
       for (const s of socks) await s.updateProfileStatus(bio).then(() => { ok++; }).catch(() => {});
-      return reply(`✅ *تم تحديث البايو في ${ok} بوت بنجاح!*`);
+      return reply(`✅ *تم تحديث البايو في ${ok} من ${socks.length} بوت بنجاح!*`);
     }
   },
 
@@ -1224,11 +1232,10 @@ ${topLines}
       const nm = (text || '').trim();
       if (!nm) return reply('✏️ اكتب الاسم الجديد: `.توحيد_الاسم_الكل ⚔️ NO & NO`');
       await react('✏️');
-      const { activeSubBots } = await import('../../lib/subbot_server.js');
-      const socks = [sock, ...[...activeSubBots.values()].filter(b => b?.connected && b?.sock).map(b => b.sock)];
+      const socks = await getAllBotSocks(sock);
       let ok = 0;
       for (const s of socks) await s.updateProfileName(nm).then(() => { ok++; }).catch(() => {});
-      return reply(`✅ *تم توحيد الاسم إلى "${nm}" في ${ok} بوت!*`);
+      return reply(`✅ *تم توحيد الاسم إلى "${nm}" في ${ok} من ${socks.length} بوت!*`);
     }
   },
 
@@ -1242,8 +1249,7 @@ ${topLines}
     usage: ['.خروج_غير_مشرف_الكل'],
     async run({ sock, reply, react }) {
       await react('🚪');
-      const { activeSubBots } = await import('../../lib/subbot_server.js');
-      const socks = [sock, ...[...activeSubBots.values()].filter(b => b?.connected && b?.sock).map(b => b.sock)];
+      const socks = await getAllBotSocks(sock);
       let left = 0;
       for (const s of socks) {
         const myNum = numOf(s.user?.id || '');
@@ -1296,8 +1302,7 @@ ${topLines}
     usage: ['.كل_الجروبات'],
     async run({ sock, reply, react }) {
       await react('📋');
-      const { activeSubBots } = await import('../../lib/subbot_server.js');
-      const socks = [sock, ...[...activeSubBots.values()].filter(b => b?.connected && b?.sock).map(b => b.sock)];
+      const socks = await getAllBotSocks(sock);
       const seen = new Map();
       for (const s of socks) {
         const gs = await s.groupFetchAllParticipating().catch(() => ({}));
@@ -1339,8 +1344,7 @@ ${topLines}
     usage: ['.كل_الروابط'],
     async run({ sock, reply, react }) {
       await react('🔗');
-      const { activeSubBots } = await import('../../lib/subbot_server.js');
-      const socks = [sock, ...[...activeSubBots.values()].filter(b => b?.connected && b?.sock).map(b => b.sock)];
+      const socks = await getAllBotSocks(sock);
       const links = [];
       const seen = new Set();
       for (const s of socks) {
@@ -1372,8 +1376,7 @@ ${topLines}
       if (target.startsWith('01') && target.length === 11) target = '2' + target;
       if (target.length < 7) return reply('💡 اكتب الرقم: `.ترقية_مطور_الكل 201012345678`');
       await react('👑');
-      const { activeSubBots } = await import('../../lib/subbot_server.js');
-      const socks = [sock, ...[...activeSubBots.values()].filter(b => b?.connected && b?.sock).map(b => b.sock)];
+      const socks = await getAllBotSocks(sock);
       let promoted = 0;
       for (const s of socks) {
         const gs = await s.groupFetchAllParticipating().catch(() => ({}));
