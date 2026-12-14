@@ -1027,5 +1027,139 @@ ${topLines}
       if (pfp) return sock.sendMessage(jid, { image: { url: pfp }, caption }).catch(() => reply(caption));
       return reply(caption);
     }
+  },
+
+  // 25. بث شامل عبر البوت الأساسي + كل البوتات الفرعية معاً (للمطور)
+  {
+    name: 'بث_مخصص',
+    aliases: ['بث_شامل', 'custom_bc'],
+    category: 'owner',
+    owner: true,
+    desc: 'إرسال بث إعلاني لكل جروبات البوت الأساسي وكل البوتات الفرعية المتصلة — للمطور فقط',
+    usage: ['.بث_مخصص السلام عليكم تم تحديث البوت'],
+    async run({ sock, text, reply, react }) {
+      const msg = (text || '').trim();
+      if (!msg) return reply('📢 *الاستخدام:* `.بث_مخصص <نص الرسالة>`');
+      await react('📢');
+      const { activeSubBots } = await import('../../lib/subbot_server.js');
+      const socks = [sock];
+      for (const [, b] of activeSubBots.entries()) {
+        if (b?.connected && b?.sock) socks.push(b.sock);
+      }
+      const sentGroups = new Set();
+      let ok = 0;
+      for (const s of socks) {
+        const gs = await s.groupFetchAllParticipating().catch(() => ({}));
+        for (const gid of Object.keys(gs || {})) {
+          if (sentGroups.has(gid)) continue;
+          sentGroups.add(gid);
+          await s.sendMessage(gid, { text: msg }).then(() => { ok++; }).catch(() => {});
+          await new Promise(r => setTimeout(r, 1400));
+        }
+      }
+      return reply(`📢 *تم إرسال البث الشامل بنجاح!*\n👥 عدد الجروبات التي استلمت البث: *${ok}*`);
+    }
+  },
+
+  // 26. توحيد صورة البروفايل لكل البوتات الفرعية (للمطور)
+  {
+    name: 'تغيير_صورة_الكل',
+    aliases: ['توحيد_صورة_الفرعي', 'all_pfp'],
+    category: 'owner',
+    owner: true,
+    desc: 'تغيير صورة بروفايل البوت الأساسي وكل البوتات الفرعية المتصلة بالريبلاي على صورة — للمطور فقط',
+    usage: ['.تغيير_صورة_الكل (بالريبلاي على صورة)'],
+    async run({ sock, m, reply, react }) {
+      const qm = m.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+      if (!qm?.imageMessage) return reply('🖼️ اعمل ريبلاي على صورة واكتب `.تغيير_صورة_الكل`.');
+      await react('🖼️');
+      const { downloadMediaMessage } = await import('../../lib/baileys.js');
+      const buf = await downloadMediaMessage({ key: m.key, message: qm }, 'buffer', {}).catch(() => null);
+      if (!buf) return reply('❌ تعذر تحميل الصورة.');
+      const { activeSubBots } = await import('../../lib/subbot_server.js');
+      let updated = 0;
+      const allSocks = [sock];
+      for (const [, b] of activeSubBots.entries()) {
+        if (b?.connected && b?.sock) allSocks.push(b.sock);
+      }
+      for (const s of allSocks) {
+        const myJid = s.user?.id?.split(':')[0] + '@s.whatsapp.net';
+        await s.updateProfilePicture(myJid, buf).then(() => { updated++; }).catch(() => {});
+      }
+      return reply(`🖼️ *تم توحيد صورة البروفايل بنجاح في ${updated} بوت (أساسي + فرعيات)!*`);
+    }
+  },
+
+  // 27. طرد مخرب من كل الجروبات + إدراجه بالقائمة السوداء فوراً (للمطور)
+  {
+    name: 'طرد_مخرب',
+    aliases: ['طرد_عام', 'global_kick'],
+    category: 'owner',
+    owner: true,
+    desc: 'طرد رقم معين من كل جروبات البوت الأساسي والفرعيات + حظره في القائمة السوداء — للمطور فقط',
+    usage: ['.طرد_مخرب 201012345678', '.طرد_مخرب (بالريبلاي على رسالة المخرب)'],
+    async run({ sock, m, args, reply, react }) {
+      const quoted = m.message?.extendedTextMessage?.contextInfo?.participant;
+      const mentioned = m.message?.extendedTextMessage?.contextInfo?.mentionedJid?.[0];
+      let target = (args.join('') || quoted || mentioned || '').split('@')[0].split(':')[0].replace(/\D/g, '');
+      if (target.startsWith('01') && target.length === 11) target = '2' + target;
+      if (!target || target.length < 7) return reply('💡 اكتب الرقم أو اعمل ريبلاي على المخرب: `.طرد_مخرب 201012345678`');
+      await react('🔨');
+      if (!db.settings) db.settings = {};
+      if (!Array.isArray(db.settings.banned)) db.settings.banned = [];
+      if (!db.settings.banned.some(b => numOf(b) === target)) {
+        db.settings.banned.push(target);
+        save();
+      }
+      const { activeSubBots } = await import('../../lib/subbot_server.js');
+      const allSocks = [sock];
+      for (const [, b] of activeSubBots.entries()) {
+        if (b?.connected && b?.sock) allSocks.push(b.sock);
+      }
+      let kicked = 0;
+      const tJid = `${target}@s.whatsapp.net`;
+      for (const s of allSocks) {
+        const gs = await s.groupFetchAllParticipating().catch(() => ({}));
+        for (const [gid, meta] of Object.entries(gs || {})) {
+          const hit = (meta.participants || []).find(p => numOf(p.phoneNumber || resolvePhone(p.id) || p.id) === target);
+          if (hit) {
+            await s.groupParticipantsUpdate(gid, [hit.id || tJid], 'remove').then(() => { kicked++; }).catch(() => {});
+          }
+        }
+      }
+      return reply(`🔨 *تم سحق المخرب \`+${target}\`!*\n🚫 أُدرج في القائمة السوداء العامة.\n🧹 تم طرده من *${kicked}* جروب (عبر الأساسي والفرعيات).`);
+    }
+  },
+
+  // 28. كشف معلومات أي جروب عبر الرابط أو الـ ID (للمطور)
+  {
+    name: 'كشف_جروب',
+    aliases: ['معلومات_رابط', 'inspect_group'],
+    category: 'owner',
+    owner: true,
+    desc: 'استخراج تفاصيل أي جروب (الاسم، الأعضاء، الوصف، ID) من رابط الدعوة أو الـ ID — للمطور فقط',
+    usage: ['.كشف_جروب https://chat.whatsapp.com/xxxx', '.كشف_جروب 120363xxxx@g.us'],
+    async run({ sock, text, reply, react }) {
+      const q = (text || '').trim();
+      if (!q) return reply('🔍 اكتب رابط الجروب أو الـ ID: `.كشف_جروب https://chat.whatsapp.com/...`');
+      await react('🔍');
+      let info;
+      if (q.includes('chat.whatsapp.com/')) {
+        const code = q.split('chat.whatsapp.com/')[1].split(/[?\s/]/)[0];
+        info = await sock.groupGetInviteInfo(code);
+      } else if (q.endsWith('@g.us')) {
+        info = await sock.groupMetadata(q);
+      } else {
+        return reply('❌ الصيغة غير صحيحة. أدخل رابط دعوة واتساب أو ID ينتهي بـ `@g.us`.');
+      }
+      return reply(
+        `╭━━━〔 🔍 *كشف استخباراتي للجروب* 〕━━━╮\n` +
+        `│ 🏷️ *الاسم:* ${info.subject || '—'}\n` +
+        `│ 🆔 *ID:* \`${info.id || '—'}\`\n` +
+        `│ 👥 *الأعضاء:* ${info.size || (info.participants || []).length || '—'}\n` +
+        `│ 📝 *الوصف:* ${(info.desc || 'لا يوجد').slice(0, 200)}\n` +
+        `╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`
+      );
+    }
   }
 ];
