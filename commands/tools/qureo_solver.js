@@ -1,4 +1,8 @@
+import http from 'http';
+import https from 'https';
+import tls from 'tls';
 import config from '../../config.js';
+import { db, saveNow } from '../../lib/db.js';
 import { queryCustomAI } from '../../lib/no_ai_engine.js';
 
 const QUREO_SYSTEM = `أنت خبير متخصص في منهج منصة كيريو (Qureo) للبرمجة والذكاء الاصطناعي للصف الأول الثانوي في مصر واختبارات TOFAS.
@@ -7,8 +11,77 @@ const QUREO_SYSTEM = `أنت خبير متخصص في منهج منصة كيري
 2) في الأسئلة البرمجية (JavaScript غالباً في كيريو)، التزم بصياغة console.log() والمتغيرات let/const والجمل الشرطية والحلقات والمصفوفات كما في منصة Qureo.
 3) اذكر الناتج المتوقع (Output) واشرح الفكرة في سطرين فقط بالعربية بشكل واضح وبسيط.`;
 
+function getQureoProxy() {
+  return process.env.QUREO_PROXY_URL || db.settings?.qureoProxy || '';
+}
+
+function proxiedFetch(targetUrl, opts = {}, proxyUrl = '') {
+  if (!proxyUrl) return fetch(targetUrl, opts);
+  return new Promise((resolve, reject) => {
+    try {
+      const p = new URL(proxyUrl);
+      const t = new URL(targetUrl);
+      const auth = p.username ? 'Basic ' + Buffer.from(`${decodeURIComponent(p.username)}:${decodeURIComponent(p.password || '')}`).toString('base64') : '';
+      const connReq = http.request({
+        host: p.hostname,
+        port: Number(p.port) || 8080,
+        method: 'CONNECT',
+        path: `${t.hostname}:${t.port || 443}`,
+        headers: auth ? { 'Proxy-Authorization': auth } : {}
+      });
+      connReq.setTimeout(15000, () => { connReq.destroy(new Error('Proxy CONNECT timeout')); });
+      connReq.on('connect', (res, socket) => {
+        if (res.statusCode !== 200) {
+          socket.destroy();
+          return reject(new Error(`Proxy CONNECT failed (${res.statusCode})`));
+        }
+        const tlsSocket = tls.connect({ socket, servername: t.hostname });
+        const agent = new https.Agent({ keepAlive: false });
+        agent.createConnection = () => tlsSocket;
+        const req = https.request({
+          hostname: t.hostname,
+          port: t.port || 443,
+          path: t.pathname + t.search,
+          method: opts.method || 'GET',
+          headers: { ...(opts.headers || {}), Host: t.hostname },
+          agent
+        }, (resp) => {
+          const chunks = [];
+          resp.on('data', c => chunks.push(c));
+          resp.on('end', () => {
+            const buf = Buffer.concat(chunks);
+            const rawSetCookies = resp.headers['set-cookie'] || [];
+            resolve({
+              status: resp.statusCode,
+              ok: resp.statusCode >= 200 && resp.statusCode < 300,
+              headers: {
+                get: (k) => {
+                  const v = resp.headers[String(k).toLowerCase()];
+                  return Array.isArray(v) ? v[0] : (v ?? null);
+                },
+                getSetCookie: () => Array.isArray(rawSetCookies) ? rawSetCookies : [rawSetCookies]
+              },
+              text: async () => buf.toString('utf8'),
+              json: async () => JSON.parse(buf.toString('utf8'))
+            });
+          });
+        });
+        req.setTimeout(20000, () => req.destroy(new Error('Request timeout')));
+        req.on('error', reject);
+        if (opts.body) req.write(opts.body);
+        req.end();
+      });
+      connReq.on('error', reject);
+      connReq.end();
+    } catch (e) {
+      reject(e);
+    }
+  });
+}
+
 function createQureoClient() {
   const jar = new Map();
+  const proxyUrl = getQureoProxy();
   const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
   const saveCookies = (res) => {
     for (const sc of (res.headers.getSetCookie?.() || [])) {
@@ -21,7 +94,7 @@ function createQureoClient() {
     let cur = url;
     for (let i = 0; i < 8; i++) {
       const cookie = [...jar.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
-      const res = await fetch(cur, {
+      const res = await proxiedFetch(cur, {
         ...opts,
         redirect: 'manual',
         headers: {
@@ -31,7 +104,7 @@ function createQureoClient() {
           ...(cookie ? { Cookie: cookie } : {})
         },
         signal: AbortSignal.timeout(20000)
-      });
+      }, proxyUrl);
       saveCookies(res);
       if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
         cur = new URL(res.headers.get('location'), cur).toString();
@@ -369,6 +442,31 @@ export default [
         `${lines.slice(-15).join('\n')}\n` +
         `╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`
       );
+    }
+  },
+  {
+    name: 'كيريو_بروكسي',
+    aliases: ['بروكسي_كيريو', 'qureo_proxy'],
+    category: 'owner',
+    owner: true,
+    desc: 'ربط أو حذف بروكسي HTTP مصري لتشغيل أوامر كيريو من Railway — للمطور فقط',
+    usage: ['.كيريو_بروكسي http://user:pass@ip:port', '.كيريو_بروكسي حذف'],
+    async run({ args, reply, react }) {
+      const p = (args[0] || '').trim();
+      if (!p) {
+        const cur = getQureoProxy();
+        return reply(`🌐 البروكسي الحالي لكيريو: ${cur ? 'مربوط ✅' : 'غير مضبوط ❌'}\nلإضافة بروكسي: \`.كيريو_بروكسي http://user:pass@ip:port\``);
+      }
+      if (['حذف', 'off', 'del'].includes(p.toLowerCase())) {
+        db.settings.qureoProxy = '';
+        saveNow();
+        return reply('🗑️ تم حذف بروكسي كيريو.');
+      }
+      if (!/^https?:\/\//i.test(p)) return reply('❌ الصيغة الصحيحة: `http://user:pass@ip:port` أو `http://ip:port`');
+      db.settings.qureoProxy = p;
+      saveNow();
+      await react('🌐');
+      return reply('✅ تم حفظ البروكسي المصري لبوابة كيريو بنجاح! جرّب الآن `.كيريو_فحص`.');
     }
   }
 ];
