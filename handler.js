@@ -235,7 +235,12 @@ export async function handle(sock, m) {
     });
     if (sp) {
       isAdmin = !!sp.admin;
-      sender = canon(sp.id);
+      if (sp.phoneNumber && !sp.phoneNumber.includes('@lid')) {
+        if (sp.id && sp.id.includes('@lid')) rememberLid(sp.id, sp.phoneNumber);
+        sender = canon(sp.phoneNumber);
+      } else {
+        sender = canon(sp.id);
+      }
       sn.push(numOf(sender));
       sn.push(resolvePhone(sender));
     }
@@ -307,7 +312,16 @@ export async function handle(sock, m) {
         : mType.includes('document') ? '📄 [ملف]'
         : '';
       const previewText = String(text || mediaLabel || `[${mType || 'رسالة'}]`).slice(0, 180);
-      const rawPn = (typeof sp !== 'undefined' && sp?.phoneNumber) || m.key.senderPn || m.key.participantPn || resolvePhone(sender) || numOf(sender);
+      let rawPn = m.key.senderPn || m.key.participantPn || resolvePhone(sender) || numOf(sender);
+      if (String(rawPn).includes('@lid') || (numOf(rawPn).length >= 14 && !numOf(rawPn).startsWith('20'))) {
+        try {
+          const mappedPn = await sock.signalRepository?.lidMapping?.getPNForLID?.(m.key.participant || sender);
+          if (mappedPn && !String(mappedPn).includes('@lid')) {
+            rememberLid(m.key.participant || sender, mappedPn);
+            rawPn = mappedPn;
+          }
+        } catch {}
+      }
       const cleanNum = numOf(rawPn);
       const cleanPhone = (String(rawPn).includes('@lid') || (cleanNum.length >= 14 && !cleanNum.startsWith('20'))) ? `LID:${cleanNum}` : `+${cleanNum}`;
       global.__liveMsgFeed ??= [];
