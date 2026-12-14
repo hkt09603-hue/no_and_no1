@@ -71,7 +71,7 @@ export default [
       } catch (e) {
         console.error('خطأ مسح الجلسة:', e.message);
       }
-      setTimeout(() => process.exit(0), 1200);
+      setTimeout(() => process.exit(1), 1200);
     }
   },
 
@@ -83,7 +83,7 @@ export default [
     async run({ reply }) {
       await reply('🔄 جاري حفظ البيانات وعمل إعادة تشغيل لسيرفر البوت...');
       saveNow();
-      setTimeout(() => process.exit(0), 1000);
+      setTimeout(() => process.exit(1), 1000);
     }
   },
 

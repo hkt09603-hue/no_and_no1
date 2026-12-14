@@ -155,7 +155,7 @@ export default [
         await reply(msg);
 
         if (!isUpToDate) {
-          setTimeout(() => process.exit(0), 2000);
+          setTimeout(() => process.exit(1), 2000);
         }
       } catch (e) {
         reply(`❌ فشل التحديث التلقائي: ${e.message}`);

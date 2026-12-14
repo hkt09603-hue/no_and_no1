@@ -11,8 +11,7 @@ export default [
       await reply('🔄 جاري إعادة التشغيل...');
       saveNow();
       setTimeout(() => {
-        spawn(process.argv[0], process.argv.slice(1), { detached: true, stdio: 'inherit', cwd: process.cwd() }).unref();
-        process.exit(0);
+        process.exit(1);
       }, 800);
     } },
 
