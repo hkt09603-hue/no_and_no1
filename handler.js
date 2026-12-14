@@ -103,11 +103,7 @@ export async function handle(sock, m) {
   m.message = unwrap(m.message);
   const text = textOf(m.message).trim();
   const cleanFirstWord = text.split(/\s+/)[0]?.toLowerCase().replace(/^[./!#]/, '') || '';
-  const isCmd =
-    PREFIXES.some(p => text.startsWith(p)) ||
-    /^\d{1,2}$/.test(text) ||
-    ['اوامر', 'الاوامر', 'menu', 'help', 'قائمة', 'القائمة', 'بوت', 'bot'].includes(normAr(cleanFirstWord)) ||
-    commands.has(cleanFirstWord);
+  const isCmd = text.startsWith('.');
   if (m.key.fromMe && !isCmd) return;
   const jid = m.key.remoteJid;
   if (!jid || jid === 'status@broadcast' || jid.endsWith('@newsletter')) return;
@@ -384,19 +380,7 @@ export async function handle(sock, m) {
   };
   const react = emoji => sock.sendMessage(jid, { react: { text: emoji, key: m.key } }).catch(() => {});
 
-  // ===== التوأم الرقمي للمطور في الخاص (Ghost Twin) =====
-  if (!isGroup && !m.key.fromMe && !isCmd && db.settings.ghostTwin && !isOwner) {
-    const ownerName = config.developer || 'no and no';
-    const now = Date.now();
-    const lastReply = userCooldown.get(jid) || 0;
-    if (now - lastReply > 300000) { // مرة كل 5 دقائق
-      userCooldown.set(jid, now);
-      await humanize(sock, jid, 'composing', 800, 1500);
-      const ghostReply = `👋 أهلاً بك يا صديقي! أنا التوأم الرقمي والمساعد الذكي للمطور *[ ${ownerName} ]* 🤖.\nالمطور غير متصل حالياً، اترك رسالتك وسيراها فور عودته، أو اكتب *.اوامر* لتجربة خدمات البوت!`;
-      await sock.sendMessage(jid, { text: ghostReply });
-      return;
-    }
-  }
+  // ===== التوأم الرقمي للمطور في الخاص معطل بناءً على طلب المطور =====
 
   // ===== حماية المجموعات (قبل الأوامر) =====
   if (isGroup && !isAdmin && !isOwner) {
@@ -585,9 +569,9 @@ export async function handle(sock, m) {
     return await reply(content);
   };
 
-  // فحص مناداة البوت
+  // فحص مناداة البوت (بنقطة فقط مثل .بوت)
   const normText = normAr(text);
-  if (['بوت', 'bot', 'نو_اند_نو'].includes(normText)) {
+  if (text.startsWith('.') && ['.بوت', '.bot', '.نو_اند_نو'].includes(normText)) {
     const theme = getActiveTheme();
     const banner = getThemeBanner();
     const botText = `╭───〔 ${theme.title} 〕───╮\n│\n` +
@@ -619,6 +603,9 @@ export async function handle(sock, m) {
       import('./commands/group/group_automation.js').then(mod => mod.ensureDailyReportScheduler(sock)).catch(() => {});
     }
   }
+
+  // ⛔ منع الرد التلقائي تماماً: البوت يرد فقط على الأوامر التي تبدأ بنقطة (.)
+  if (!isCmd) return;
 
   // ===== الردود التلقائية المخصصة لكل جروب =====
   if (isGroup && g?.autoReplies && !isCmd && !m.key.fromMe && text) {
