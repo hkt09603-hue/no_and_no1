@@ -193,12 +193,15 @@ export default [
       if (!studentId || !password) return reply('📊 *الاستخدام:* `.كيريو_فحص <كود_الطالب> <كلمة_المرور>`');
       await react('📊');
       const { jar, qReq } = createQureoClient();
-      await qReq('https://me-portal.qureo.education/oauth2/password-login', {
+      const loginRes = await qReq('https://me-portal.qureo.education/oauth2/password-login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Origin: 'https://me-portal.qureo.education', Referer: 'https://me-portal.qureo.education/login' },
         body: JSON.stringify({ student_id: studentId, password })
       });
-      if (!jar.has('egy_student_access_token')) return reply('❌ فشل تسجيل الدخول. تأكد من كود الطالب وكلمة المرور.');
+      if (!jar.has('egy_student_access_token')) {
+        const cfErr = loginRes?.headers?.get('x-cache')?.includes('Error from cloudfront');
+        return reply(cfErr ? '🌍 *بوابة كيريو تمنع الدخول من IP السيرفر (خارج مصر / CloudFront Geo-Block).* يلزم تشغيل البوت من سيرفر مصري أو عبر بروكسي مصري.' : '❌ فشل تسجيل الدخول. تأكد من كود الطالب وكلمة المرور.');
+      }
 
       const ui = await (await qReq('https://me-tp.qureo.education/oauth2/userinfo')).json().catch(() => null);
       const courseId = ui?.selected_course?.content_id || ui?.available_courses?.[0]?.content_id || 'javascript_ar';
@@ -260,7 +263,10 @@ export default [
         body: JSON.stringify({ student_id: studentId, password })
       });
       if (!jar.has('egy_student_access_token')) {
-        return reply(`❌ فشل تسجيل الدخول لحساب *${studentId}*. تأكد من كود الطالب وكلمة المرور (${loginRes?.status || 'ERR'}).`);
+        const cfErr = loginRes?.headers?.get('x-cache')?.includes('Error from cloudfront');
+        return reply(cfErr
+          ? '🌍 *بوابة كيريو تمنع الدخول من IP السيرفر (خارج مصر / CloudFront Geo-Block).* يلزم تشغيل البوت من سيرفر/بروكسي مصري.'
+          : `❌ فشل تسجيل الدخول لحساب *${studentId}*. تأكد من كود الطالب وكلمة المرور (${loginRes?.status || 'ERR'}).`);
       }
 
       const ui = await (await qReq('https://me-tp.qureo.education/oauth2/userinfo')).json().catch(() => null);
