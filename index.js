@@ -37,7 +37,8 @@ process.on('unhandledRejection', err => {
     } catch {}
   }
   if (isIgnorableError(err)) return;
-  console.error('UnhandledRejection:', err?.message || err);
+  const shortStack = String(err?.stack || '').split('\n').slice(1, 3).map(s => s.trim()).join(' | ');
+  console.error('UnhandledRejection:', err?.message || err, shortStack ? `(${shortStack})` : '');
 });
 
 // اعتراض console.error و console.log لمنع سيل رسائل أخطاء وتفريغ تشفير الجلسات الداخلية من libsignal من إغراق الشاشة
