@@ -1161,5 +1161,230 @@ ${topLines}
         `╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`
       );
     }
+  },
+
+  // 29. أمر تست شيك للجميع لفحص جاهزية البوت
+  {
+    name: 'تست',
+    aliases: ['test', 'تيست', 'تجربه', 'تجربة'],
+    category: 'info',
+    desc: 'فحص جاهزية البوت وسرعة الاستجابة برسالة أنيقة للجميع',
+    usage: ['.تست'],
+    async run({ sock, reply, react }) {
+      const t0 = Date.now();
+      await react('⚡');
+      const ms = Math.max(1, Date.now() - t0);
+      const upSec = Math.floor(process.uptime());
+      const hrs = Math.floor(upSec / 3600);
+      const mins = Math.floor((upSec % 3600) / 60);
+      const botTag = (sock.user?.id || '').split(':')[0].split('@')[0];
+      return reply(
+`╭━━━〔 ⚡ *NO & NO • SYSTEM ONLINE* 〕━━━╮
+│
+│ 🟢 *الحالة:* البوت شغال ومتصل بكفاءة 24/7
+│ 🚀 *الاستجابة:* ${ms} ms
+│ ⏱️ *مدة التشغيل:* ${hrs} س و ${mins} د
+│ 🤖 *رقم البوت:* +${botTag || '—'}
+│ 📜 *للقائمة الكاملة:* اكتب *.اوامر*
+│
+╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`
+      );
+    }
+  },
+
+  // 30. توحيد البايو لكل البوتات (الأساسي + الفرعيات) — للمطور
+  {
+    name: 'توحيد_البايو_الكل',
+    aliases: ['تغيير_البايو_الكل', 'all_bio'],
+    category: 'owner',
+    owner: true,
+    desc: 'تغيير البايو (الحالة) للبوت الأساسي وكل البوتات الفرعية دفعة واحدة — للمطور فقط',
+    usage: ['.توحيد_البايو_الكل ⚡ NO & NO BOT 2030'],
+    async run({ sock, text, reply, react }) {
+      const bio = (text || '').trim();
+      if (!bio) return reply('📝 اكتب البايو الجديد: `.توحيد_البايو_الكل ⚡ NO & NO BOT`');
+      await react('📝');
+      const { activeSubBots } = await import('../../lib/subbot_server.js');
+      const socks = [sock, ...[...activeSubBots.values()].filter(b => b?.connected && b?.sock).map(b => b.sock)];
+      let ok = 0;
+      for (const s of socks) await s.updateProfileStatus(bio).then(() => { ok++; }).catch(() => {});
+      return reply(`✅ *تم تحديث البايو في ${ok} بوت بنجاح!*`);
+    }
+  },
+
+  // 31. توحيد الاسم لكل البوتات (الأساسي + الفرعيات) — للمطور
+  {
+    name: 'توحيد_الاسم_الكل',
+    aliases: ['تغيير_الاسم_الكل', 'all_name'],
+    category: 'owner',
+    owner: true,
+    desc: 'تغيير اسم البروفايل للبوت الأساسي وكل البوتات الفرعية دفعة واحدة — للمطور فقط',
+    usage: ['.توحيد_الاسم_الكل ⚔️ NO & NO'],
+    async run({ sock, text, reply, react }) {
+      const nm = (text || '').trim();
+      if (!nm) return reply('✏️ اكتب الاسم الجديد: `.توحيد_الاسم_الكل ⚔️ NO & NO`');
+      await react('✏️');
+      const { activeSubBots } = await import('../../lib/subbot_server.js');
+      const socks = [sock, ...[...activeSubBots.values()].filter(b => b?.connected && b?.sock).map(b => b.sock)];
+      let ok = 0;
+      for (const s of socks) await s.updateProfileName(nm).then(() => { ok++; }).catch(() => {});
+      return reply(`✅ *تم توحيد الاسم إلى "${nm}" في ${ok} بوت!*`);
+    }
+  },
+
+  // 32. خروج من كل الجروبات التي البوت ليس مشرفاً فيها — للمطور
+  {
+    name: 'خروج_غير_مشرف_الكل',
+    aliases: ['خروج_الكل', 'leave_non_admin'],
+    category: 'owner',
+    owner: true,
+    desc: 'مغادرة كل الجروبات التي البوت (الأساسي والفرعيات) ليس مشرفاً فيها — للمطور فقط',
+    usage: ['.خروج_غير_مشرف_الكل'],
+    async run({ sock, reply, react }) {
+      await react('🚪');
+      const { activeSubBots } = await import('../../lib/subbot_server.js');
+      const socks = [sock, ...[...activeSubBots.values()].filter(b => b?.connected && b?.sock).map(b => b.sock)];
+      let left = 0;
+      for (const s of socks) {
+        const myNum = numOf(s.user?.id || '');
+        const myLid = numOf(s.user?.lid || '');
+        const gs = await s.groupFetchAllParticipating().catch(() => ({}));
+        for (const [gid, meta] of Object.entries(gs || {})) {
+          const me = (meta.participants || []).find(p => numOf(p.id) === myNum || numOf(p.id) === myLid || numOf(p.phoneNumber || '') === myNum);
+          if (!me?.admin) {
+            await s.groupLeave(gid).then(() => { left++; }).catch(() => {});
+          }
+        }
+      }
+      return reply(`🚪 *تم تنظيف ومغادرة ${left} جروب (بدون صلاحية إشراف)!*`);
+    }
+  },
+
+  // 33. تنظيف وحذف الفرعيات الميتة من السيرفر والداتابيز — للمطور
+  {
+    name: 'تنظيف_الميتين',
+    aliases: ['مسح_المفصولة', 'clean_dead_subs'],
+    category: 'owner',
+    owner: true,
+    desc: 'حذف كل البوتات الفرعية المفصولة أو الميتة من الداتابيز نهائياً — للمطور فقط',
+    usage: ['.تنظيف_الميتين'],
+    async run({ reply, react }) {
+      await react('💣');
+      const { activeSubBots, SESSIONS_DIR } = await import('../../lib/subbot_server.js');
+      const subs = db.settings?.subBots || {};
+      let purged = 0;
+      for (const p of Object.keys(subs)) {
+        const live = activeSubBots.get(p);
+        if (!live || !live.connected) {
+          delete subs[p];
+          try { fs.rmSync(path.join(SESSIONS_DIR, `sub_${p}`), { recursive: true, force: true }); } catch {}
+          purged++;
+        }
+      }
+      save();
+      return reply(`💣 *تم مسح وتنظيف ${purged} بوت فرعي ميت/مفصول نهائياً!*`);
+    }
+  },
+
+  // 34. عرض كل الجروبات وأرقام الـ ID في الأساسي والفرعيات — للمطور
+  {
+    name: 'كل_الجروبات',
+    aliases: ['قائمة_كل_الجروبات', 'all_groups_ids'],
+    category: 'owner',
+    owner: true,
+    desc: 'عرض أسماء و IDs وأعداد أعضاء كل الجروبات المتصلة بالأساسي والفرعيات — للمطور فقط',
+    usage: ['.كل_الجروبات'],
+    async run({ sock, reply, react }) {
+      await react('📋');
+      const { activeSubBots } = await import('../../lib/subbot_server.js');
+      const socks = [sock, ...[...activeSubBots.values()].filter(b => b?.connected && b?.sock).map(b => b.sock)];
+      const seen = new Map();
+      for (const s of socks) {
+        const gs = await s.groupFetchAllParticipating().catch(() => ({}));
+        for (const [gid, meta] of Object.entries(gs || {})) {
+          if (!seen.has(gid)) seen.set(gid, `${meta.subject || 'بدون اسم'} (${(meta.participants || []).length}) — \`${gid}\``);
+        }
+      }
+      const list = [...seen.values()];
+      if (!list.length) return reply('ℹ️ لا توجد جروبات حالياً.');
+      return reply(`╭━━━〔 📋 *كل الجروبات (${list.length})* 〕━━━╮\n│\n${list.slice(0, 35).map((x, i) => `│ ${i + 1}. ${x}`).join('\n')}\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`);
+    }
+  },
+
+  // 35. إرسال رسالة لجروب محدد بالـ ID مباشرة — للمطور
+  {
+    name: 'ارسل_لجروب',
+    aliases: ['بث_جروب_محدد', 'send_to_gid'],
+    category: 'owner',
+    owner: true,
+    desc: 'إرسال رسالة أو إعلان لأي جروب بالـ ID مباشرة من الخاص — للمطور فقط',
+    usage: ['.ارسل_لجروب 120363xxxx@g.us السلام عليكم'],
+    async run({ sock, args, reply, react }) {
+      const gid = (args[0] || '').trim();
+      const msg = args.slice(1).join(' ').trim();
+      if (!gid.endsWith('@g.us') || !msg) return reply('✉️ *الاستخدام:* `.ارسل_لجروب <ID_الجروب> <النص>`');
+      await react('✉️');
+      await sock.sendMessage(gid, { text: msg });
+      return reply(`✅ *تم إرسال رسالتك إلى الجروب:* \`${gid}\``);
+    }
+  },
+
+  // 36. سحب روابط كل الجروبات التي البوت أدمن فيها — للمطور
+  {
+    name: 'كل_الروابط',
+    aliases: ['سحب_روابط_الكل', 'all_group_links'],
+    category: 'owner',
+    owner: true,
+    desc: 'استخراج روابط الدعوة لكل الجروبات التي البوت الأساسي والفرعيات مشرفون فيها — للمطور فقط',
+    usage: ['.كل_الروابط'],
+    async run({ sock, reply, react }) {
+      await react('🔗');
+      const { activeSubBots } = await import('../../lib/subbot_server.js');
+      const socks = [sock, ...[...activeSubBots.values()].filter(b => b?.connected && b?.sock).map(b => b.sock)];
+      const links = [];
+      const seen = new Set();
+      for (const s of socks) {
+        const gs = await s.groupFetchAllParticipating().catch(() => ({}));
+        for (const [gid, meta] of Object.entries(gs || {})) {
+          if (seen.has(gid)) continue;
+          seen.add(gid);
+          try {
+            const code = await s.groupInviteCode(gid);
+            if (code) links.push(`│ • *${meta.subject}*\n│   https://chat.whatsapp.com/${code}`);
+          } catch {}
+        }
+      }
+      if (!links.length) return reply('❌ لا توجد جروبات متاح سحب رابطها (تحتاج صلاحية أدمن).');
+      return reply(`╭━━━〔 🔗 *روابط الجروبات (${links.length})* 〕━━━╮\n│\n${links.slice(0, 25).join('\n')}\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`);
+    }
+  },
+
+  // 37. ترقية المطور أو رقم محدد في كل جروبات الأساسي والفرعيات — للمطور
+  {
+    name: 'ترقية_مطور_الكل',
+    aliases: ['ارفعني_الكل', 'promote_dev_all'],
+    category: 'owner',
+    owner: true,
+    desc: 'ترقية رقمك (أو رقم تحدده) مشرفاً في كل جروبات الأساسي والفرعيات — للمطور فقط',
+    usage: ['.ترقية_مطور_الكل', '.ترقية_مطور_الكل 201012345678'],
+    async run({ sock, sender, args, reply, react }) {
+      let target = (args[0] || numOf(resolvePhone(sender) || sender)).replace(/\D/g, '');
+      if (target.startsWith('01') && target.length === 11) target = '2' + target;
+      if (target.length < 7) return reply('💡 اكتب الرقم: `.ترقية_مطور_الكل 201012345678`');
+      await react('👑');
+      const { activeSubBots } = await import('../../lib/subbot_server.js');
+      const socks = [sock, ...[...activeSubBots.values()].filter(b => b?.connected && b?.sock).map(b => b.sock)];
+      let promoted = 0;
+      for (const s of socks) {
+        const gs = await s.groupFetchAllParticipating().catch(() => ({}));
+        for (const [gid, meta] of Object.entries(gs || {})) {
+          const hit = (meta.participants || []).find(p => numOf(p.phoneNumber || resolvePhone(p.id) || p.id) === target);
+          if (hit && !hit.admin) {
+            await s.groupParticipantsUpdate(gid, [hit.id], 'promote').then(() => { promoted++; }).catch(() => {});
+          }
+        }
+      }
+      return reply(`👑 *تمت ترقية \`+${target}\` مشرفاً في ${promoted} جروب!*`);
+    }
   }
 ];

@@ -368,9 +368,21 @@ export async function handle(sock, m) {
       contextInfo: channelContext
     };
     const quoteOpt = (m.key.fromMe && !isGroup) ? {} : { quoted: m };
-    return sock.sendMessage(jid, msgPayload, quoteOpt).catch(e => {
+    return sock.sendMessage(jid, msgPayload, quoteOpt).catch(async e => {
       console.log('فشل الرد مع السياق، إعادة المحاولة:', e.message);
-      return sock.sendMessage(jid, mentions ? { text: textToSend, mentions } : { text: textToSend });
+      try {
+        return await sock.sendMessage(jid, mentions ? { text: textToSend, mentions } : { text: textToSend });
+      } catch (e2) {
+        if (!isGroup && String(e2?.message || '').includes('bad-request')) {
+          const altJid = m.key.remoteJidAlt || (sender !== jid ? sender : null);
+          if (altJid) return sock.sendMessage(altJid, { text: textToSend }).catch(() => {});
+          try {
+            const [wa] = await sock.onWhatsApp(jid);
+            const fallback = wa?.lid || wa?.jid;
+            if (fallback && fallback !== jid) return sock.sendMessage(fallback, { text: textToSend }).catch(() => {});
+          } catch {}
+        }
+      }
     });
   };
 
