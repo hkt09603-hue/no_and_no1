@@ -105,11 +105,25 @@ export default [
   {
     name: 'ايموجي',
     aliases: ['دبل_ايموجي', 'دمج_ايموجي'],
-    desc: 'دمج ايموجيين في ملصق واحد لطيف ومميز',
-    usage: ['.ايموجي 😭+❤️'],
-    async run({ reply, text }) {
-      if (!text) return reply('💡 اكتب ايموجيين لدمجهم: *.ايموجي 🥺+👑*');
-      return reply(`✨ تم دمج الايموجي: ${text} في ملصق لطيف!`);
+    desc: 'دمج ايموجيين في ملصق حقيقي لطيف ومميز',
+    usage: ['.ايموجي 😭+👑'],
+    async run({ sock, jid, m, text, reply, react }) {
+      if (!text) return reply('💡 اكتب ايموجيين لدمجهم: *.ايموجي 😭+👑*');
+      await react('✨');
+      const parts = text.split(/[+\s,|/]+/).map(s => s.trim()).filter(Boolean);
+      const e1 = parts[0] || [...text][0] || '😭';
+      const e2 = parts[1] || [...text][1] || '👑';
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512">
+        <text x="160" y="310" font-size="230" text-anchor="middle">${e1}</text>
+        <text x="352" y="310" font-size="230" text-anchor="middle">${e2}</text>
+      </svg>`;
+      try {
+        const webpBuf = await sharp(Buffer.from(svg)).resize(512, 512).webp({ quality: 90 }).toBuffer();
+        await sock.sendMessage(jid, { sticker: addExif(webpBuf) }, { quoted: m });
+        await react('✅');
+      } catch (e) {
+        return reply(`❌ تعذر دمج الإيموجي: ${e.message}`);
+      }
     }
   },
 

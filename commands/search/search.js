@@ -54,12 +54,37 @@ export default [
   {
     name: 'شازام',
     aliases: ['shazam', 'كشف_الصوت'],
-    desc: 'التعرف على الأغنية عبر iTunes وجلبها وإرسالها كاملة',
-    usage: ['.شازام <اسم الأغنية أو جزء من كلماتها>'],
-    async run({ sock, jid, m, text, quotedText, reply, react }) {
-      const q = (text || quotedText || '').trim();
-      if (!q) return reply('🎵 اكتب اسم الأغنية أو جزء من كلماتها أو رد على رسالة فيها اسمها:\nمثال: `.شازام تملي معاك`');
+    desc: 'التعرف على الأغنية عبر الصوت (بالريبلاي على فويس) أو الاسم وإرسالها كاملة',
+    usage: ['.شازام <اسم الأغنية>', '.شازام (بالريبلاي على فويس)'],
+    async run({ sock, jid, m, text, quotedText, getMedia, reply, react }) {
+      let q = (text || quotedText || '').trim();
       await react('⏳');
+      if (!q) {
+        const audio = await getMedia(['audioMessage']).catch(() => null);
+        if (audio?.buffer) {
+          const gKey = process.env.GEMINI_API_KEY;
+          if (gKey) {
+            try {
+              const gRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(gKey)}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  contents: [{
+                    parts: [
+                      { text: 'استمع لهذا المقطع الصوتي واكتب اسم الأغنية أو النشيد واسم الفنان فقط بدون أي شرح إضافي:' },
+                      { inline_data: { mime_type: audio.mime || 'audio/ogg', data: audio.buffer.toString('base64') } }
+                    ]
+                  }]
+                }),
+                signal: AbortSignal.timeout(20000)
+              });
+              const gData = await gRes.json();
+              q = gData?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
+            } catch {}
+          }
+        }
+      }
+      if (!q) return reply('🎵 اكتب اسم الأغنية أو رد على فويس فيها أغنية:\nمثال: `.شازام تملي معاك`');
       try {
         const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=music&limit=3`);
         const data = await res.json();

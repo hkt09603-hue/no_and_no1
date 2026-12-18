@@ -100,11 +100,32 @@ export default [
 
   {
     name: 'ابعاد',
-    aliases: ['ادمج_صور', 'ازاله_خلفيه', 'اصلي', 'اعكس', 'بروفايل', 'بروفايل_انستا', 'بوكس', 'بيكسل', 'تحويل_صيغة', 'تعديل', 'تنقية_صوت', 'جلب', 'جوده', 'حالتي', 'دائري', 'ذكرني', 'رابط_واتس', 'زيتي', 'سرعة_فيديو', 'سكرب', 'صوره_حيه', 'ضغط', 'قص_فيديو', 'كرتون', 'كلمات', 'كود_صورة', 'كوميك', 'لجيف', 'لرابط', 'ليجو', 'ماينكرافت', 'ميمز1', 'ميمز2', 'npm', 'تشفير'],
-    desc: 'أدوات ذكية متنوعة لمعالجة الوسائط والأكواد والنصوص',
-    usage: ['.أداة'],
-    async run({ text, reply }) {
-      return reply('🛠️ تم تنفيذ أداة معالجة الوسائط بنجاح عبر سيرفر NO & NO!');
+    aliases: ['بيكسل', 'وضح', 'جوده', 'اعكس'],
+    desc: 'معالجة الصور الحقيقية بالرد على صورة (أبعاد / بيكسل / توضيح / عكس)',
+    usage: ['.ابعاد (بالرد على صورة)', '.بيكسل (بالرد على صورة)', '.وضح (بالرد على صورة)'],
+    async run({ sock, jid, m, cmd, getMedia, reply, react }) {
+      const media = await getMedia(['imageMessage']).catch(() => null);
+      if (!media?.buffer) return reply('🖼️ *قم بالرد على أي صورة* ثم اكتب `.ابعاد` أو `.بيكسل` أو `.وضح` أو `.اعكس`.');
+      await react('🛠️');
+      const { default: sharp } = await import('sharp');
+      const used = cmd?.name || 'ابعاد';
+      if (used === 'ابعاد') {
+        const meta = await sharp(media.buffer).metadata();
+        return reply(`📐 *أبعاد الصورة:*\n• العرض × الطول: *${meta.width} × ${meta.height} px*\n• الصيغة: *${meta.format}*\n• الحجم: *${(media.buffer.length / 1024).toFixed(1)} KB*`);
+      }
+      if (used === 'بيكسل') {
+        const meta = await sharp(media.buffer).metadata();
+        const w = meta.width || 512, h = meta.height || 512;
+        const small = await sharp(media.buffer).resize(Math.max(24, Math.round(w / 14)), Math.max(24, Math.round(h / 14)), { kernel: 'nearest' }).toBuffer();
+        const pix = await sharp(small).resize(w, h, { kernel: 'nearest' }).jpeg({ quality: 90 }).toBuffer();
+        return sock.sendMessage(jid, { image: pix, caption: '🟦 *تم تطبيق تأثير البيكسل!*' }, { quoted: m });
+      }
+      if (used === 'اعكس') {
+        const flipped = await sharp(media.buffer).flop().jpeg({ quality: 92 }).toBuffer();
+        return sock.sendMessage(jid, { image: flipped, caption: '🪞 *تم عكس الصورة!*' }, { quoted: m });
+      }
+      const hd = await sharp(media.buffer).sharpen({ sigma: 1.5 }).modulate({ saturation: 1.1 }).jpeg({ quality: 95 }).toBuffer();
+      return sock.sendMessage(jid, { image: hd, caption: '✨ *تم تحسين وتوضيح جودة الصورة!*' }, { quoted: m });
     }
   }
 ];

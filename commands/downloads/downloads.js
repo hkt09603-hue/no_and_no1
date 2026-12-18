@@ -252,11 +252,34 @@ export default [
   {
     name: 'apk',
     aliases: ['تطبيق'],
-    desc: 'تحميل تطبيقات وألعاب أندرويد APK برابط مباشر',
-    usage: ['.apk <اسم التطبيق>'],
-    async run({ text, reply }) {
-      if (!text) return reply('💡 اكتب اسم التطبيق: *.apk واتساب الذهبي* أو *.apk ماينكرافت*');
-      return reply(`📱 *متجر التطبيقات APK:*\nجاري البحث عن تطبيق "${text}" في خوادم Aptoide الآمنة.`);
+    desc: 'بحث وتحميل تطبيقات وألعاب أندرويد APK برابط مباشر من Aptoide',
+    usage: ['.apk Telegram'],
+    async run({ sock, jid, m, text, reply, react }) {
+      if (!text) return reply('💡 اكتب اسم التطبيق: *.apk Telegram*');
+      await react('📱');
+      try {
+        const res = await fetch(`https://ws75.aptoide.com/api/7/apps/search?query=${encodeURIComponent(text.trim())}&limit=1`, { signal: AbortSignal.timeout(12000) });
+        const data = await res.json();
+        const app = data?.datalist?.list?.[0];
+        if (!app?.file?.path) return reply(`❌ لم يتم العثور على تطبيق "${text}".`);
+        const sizeMB = ((app.size || 0) / 1048576).toFixed(1);
+        const cap = `╭━━━〔 📱 *${app.name}* 〕━━━╮\n│ 📦 الحزمة: \`${app.package}\`\n│ 🏷️ الإصدار: *${app.file?.vername || '—'}*\n│ 💾 الحجم: *${sizeMB} MB*\n│ 🔗 رابط APK المباشر:\n│ ${app.file.path}\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━╯`;
+        if (app.icon) {
+          await sock.sendMessage(jid, { image: { url: app.icon }, caption: cap }, { quoted: m });
+        } else {
+          await reply(cap);
+        }
+        if ((app.size || 0) > 0 && app.size <= 45 * 1024 * 1024) {
+          const apkRes = await fetch(app.file.path, { signal: AbortSignal.timeout(45000) });
+          if (apkRes.ok) {
+            const buf = Buffer.from(await apkRes.arrayBuffer());
+            await sock.sendMessage(jid, { document: buf, mimetype: 'application/vnd.android.package-archive', fileName: `${app.name}.apk` }, { quoted: m });
+          }
+        }
+        await react('✅');
+      } catch (e) {
+        return reply(`❌ تعذر جلب التطبيق: ${e.message}`);
+      }
     }
   },
 
