@@ -97,23 +97,14 @@ export async function handleGroupStatusStanza(sock, node) {
       }
     }
 
-    g.statusWarns ??= {};
-    g.statusWarns[senderNum] = (g.statusWarns[senderNum] || 0) + 1;
-    const n = g.statusWarns[senderNum];
-    let msg = `╭━━━〔 ⚠️ *ممنوع استوري الروم* 〕━━━╮\n│\n│ 🚫 اهدى يسطا @${senderNum}، استوري الروم للمشرفين بس يا دولي!\n│ ⚠️ إنذار: *${n} / 3*\n`;
-    if (n >= 3) {
-      if (isBotAdmin) {
-        await sock.groupParticipantsUpdate(groupJid, [targetJid], 'remove').catch(() => {});
-        delete g.statusWarns[senderNum];
-        msg += `│ 👢 خلصت فرصك — اترزعت طردة بره الروم!\n`;
-      } else {
-        msg += `│ ⚠️ ارفع البوت رول (أدمن) عشان يطرد المخالفين.\n`;
-      }
-    } else if (isBotAdmin) {
-      msg += `│ 🗑️ حالة الروم اتنسفت.. ركّز عشان متتفرمش!\n`;
+    let msg = `╭━━━〔 🚫 *فرم استوري الروم* 〕━━━╮\n│\n│ 🚫 اهدى يسطا @${senderNum}، استوري الروم ممنوع نهائياً!\n`;
+    if (isBotAdmin) {
+      await sock.groupParticipantsUpdate(groupJid, [targetJid], 'remove').catch(() => {});
+      msg += `│ 👢 اترزعت طردة فورية من أول مرة بره الروم!\n`;
+    } else {
+      msg += `│ ⚠️ ارفع البوت رول (أدمن) عشان يشوط المخالفين فوراً.\n`;
     }
     msg += `│\n╰━━━━━━━━━━━━━━━━━━━━━╯`;
-    save();
     await sock.sendMessage(groupJid, { text: msg, mentions: [targetJid] }).catch(() => {});
   } catch {}
 }
@@ -588,7 +579,17 @@ export async function handle(sock, m) {
       await reply(msg, [sender]);
     };
     if (g.antistatus && isGroupStatus) {
-      await applyWarnKick('statusWarns', 3, 'ممنوع استوري الروم', 'الاستوري ومنشن الروم لسه للمشرفين بس يا دولي!');
+      if (isBotAdmin) await sock.sendMessage(jid, { delete: m.key }).catch(() => {});
+      const k = numOf(sender);
+      let msg = `╭━━━〔 🚫 *فرم استوري الروم* 〕━━━╮\n│\n│ 🚫 اهدى يسطا @${k}، استوري الروم ممنوع نهائياً!\n`;
+      if (isBotAdmin) {
+        await sock.groupParticipantsUpdate(jid, [sender], 'remove').catch(() => {});
+        msg += `│ 👢 اترزعت طردة فورية من أول مرة بره الروم!\n`;
+      } else {
+        msg += `│ ⚠️ ارفع البوت رول (أدمن) عشان يشوط المخالفين فوراً.\n`;
+      }
+      msg += `│\n╰━━━━━━━━━━━━━━━━━━━━━╯`;
+      await reply(msg, [sender]);
       return;
     }
     if (g.antilink && LINK_RE.test(text)) {
