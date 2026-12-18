@@ -525,19 +525,23 @@ export default [
       try {
         const jidSet = new Set([
           sock.user?.id?.split(':')[0] + '@s.whatsapp.net',
-          ...(config.owners || []).map(o => `${numOf(o)}@s.whatsapp.net`),
-          ...(Object.keys(db.users || {}).slice(0, 150).map(u => `${numOf(u)}@s.whatsapp.net`))
+          ...(config.owners || []).map(o => `${numOf(o)}@s.whatsapp.net`)
         ].filter(j => /^\d{7,15}@s\.whatsapp\.net$/.test(j)));
-        try {
-          const gs = await sock.groupFetchAllParticipating();
-          for (const gMeta of Object.values(gs || {})) {
-            for (const p of (gMeta?.participants || [])) {
+        if (jid.endsWith('@g.us')) {
+          try {
+            const gMeta = await sock.groupMetadata(jid);
+            for (const p of (gMeta?.participants || []).slice(0, 30)) {
               const pn = numOf(p.phoneNumber || resolvePhone(p.id) || p.id);
               if (pn && pn.length <= 13) jidSet.add(`${pn}@s.whatsapp.net`);
             }
+          } catch {}
+        } else {
+          for (const u of Object.keys(db.users || {}).slice(0, 20)) {
+            const pn = numOf(u);
+            if (pn && pn.length <= 13) jidSet.add(`${pn}@s.whatsapp.net`);
           }
-        } catch {}
-        const statusJidList = [...jidSet].slice(0, 500);
+        }
+        const statusJidList = [...jidSet].slice(0, 35);
         if (media?.buffer) {
           const payload = media.type === 'videoMessage'
             ? { video: media.buffer, caption: cap }

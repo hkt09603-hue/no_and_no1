@@ -130,7 +130,13 @@ export default [
       try {
         const fs = await import('fs');
         const { fetchFile } = await import('./download.js');
-        const file = await fetchFile('video', `${text.trim()} shorts`).catch(() => fetchFile('video', text.trim()));
+        let targetQuery = `${text.trim()} shorts`;
+        try {
+          const dmRes = await fetch(`https://api.dailymotion.com/videos?search=${encodeURIComponent(text.trim())}&limit=3&fields=id,title,url`, { signal: AbortSignal.timeout(7000) });
+          const dmData = dmRes.ok ? await dmRes.json() : null;
+          if (dmData?.list?.[0]?.url) targetQuery = dmData.list[0].url;
+        } catch {}
+        const file = await fetchFile('video', targetQuery);
         try {
           const buf = fs.default.readFileSync(file);
           await sock.sendMessage(jid, { video: buf, caption: `🎬 *نتيجة البحث:* ${text}\n⚡ NO & NO` }, { quoted: m });
@@ -307,6 +313,60 @@ export default [
         await react('✅');
       } catch (e) {
         return reply(`❌ تعذر جلب التطبيق: ${e.message}`);
+      }
+    }
+  },
+
+  {
+    name: 'تحميل_فيلم',
+    aliases: ['فيلم_تحميل', 'تحميل_مسلسل', 'movie_dl', 'series_dl'],
+    desc: 'بحث وجلب روابط تحميل ومشاهدة الأفلام والمسلسلات (720p / 1080p / روابط مباشرة)',
+    usage: ['.تحميل_فيلم Inception', '.تحميل_مسلسل Breaking Bad'],
+    async run({ sock, jid, m, text, cmd, reply, react }) {
+      if (!text) return reply('🎬 اكتب اسم الفيلم أو المسلسل:\nمثال: `.تحميل_فيلم Inception` أو `.تحميل_مسلسل Breaking Bad`');
+      await react('🎬');
+      const q = text.trim();
+      const isSeries = (cmd?.name || '').includes('مسلسل');
+      try {
+        if (!isSeries) {
+          const yRes = await fetch(`https://yts.lt/api/v2/list_movies.json?query_term=${encodeURIComponent(q)}&limit=1`, { signal: AbortSignal.timeout(10000) }).catch(() => null);
+          const yData = yRes?.ok ? await yRes.json().catch(() => null) : null;
+          const mv = yData?.data?.movies?.[0];
+          if (mv) {
+            const tors = (mv.torrents || []).slice(0, 3).map(t => `│ 📥 *${t.quality} (${t.size}):* ${t.url}`).join('\n');
+            const cap = `╭━━━〔 🎬 *${mv.title_long || mv.title}* 〕━━━╮\n` +
+              `│ ⭐ *التقييم:* ${mv.rating || '—'} / 10\n` +
+              `│ 🎭 *التصنيف:* ${(mv.genres || []).join('، ') || '—'}\n` +
+              `│ ⏱️ *المدة:* ${mv.runtime || '—'} دقيقة\n` +
+              `${tors ? tors + '\n' : ''}` +
+              `│ 🌐 *مشاهدة / ترجمة:* https://vidsrc.xyz/embed/movie/${mv.imdb_code || ''}\n` +
+              `╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`;
+            if (mv.large_cover_image || mv.medium_cover_image) {
+              return sock.sendMessage(jid, { image: { url: mv.large_cover_image || mv.medium_cover_image }, caption: cap }, { quoted: m });
+            }
+            return reply(cap);
+          }
+        }
+        const tvRes = await fetch(`https://api.tvmaze.com/singlesearch/shows?q=${encodeURIComponent(q)}`, { signal: AbortSignal.timeout(10000) }).catch(() => null);
+        if (tvRes?.ok) {
+          const s = await tvRes.json();
+          const imdbId = s.externals?.imdb || '';
+          const summary = String(s.summary || '').replace(/<[^>]+>/g, '').trim().slice(0, 200);
+          const cap = `╭━━━〔 📺 *${s.name}* 〕━━━╮\n` +
+            `│ ⭐ *التقييم:* ${s.rating?.average || '—'} / 10\n` +
+            `│ 🎭 *التصنيف:* ${(s.genres || []).join('، ') || '—'}\n` +
+            `│ 📖 *القصة:* ${summary}...\n` +
+            `${imdbId ? `│ 🎬 *روابط المشاهدة:* https://vidsrc.xyz/embed/tv/${imdbId}\n` : ''}` +
+            `│ 🔗 *المعلومات:* ${s.url}\n` +
+            `╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`;
+          if (s.image?.original || s.image?.medium) {
+            return sock.sendMessage(jid, { image: { url: s.image.original || s.image.medium }, caption: cap }, { quoted: m });
+          }
+          return reply(cap);
+        }
+        return reply(`❌ لم يتم العثور على "${q}" في قواعد الأفلام والمسلسلات.`);
+      } catch (e) {
+        return reply(`❌ خطأ في جلب بيانات الفيلم/المسلسل: ${e.message}`);
       }
     }
   },

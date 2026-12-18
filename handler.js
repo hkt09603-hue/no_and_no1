@@ -58,7 +58,9 @@ function unwrap(msg) {
   let x = msg;
   for (let i = 0; i < 4; i++) {
     const inner = x?.ephemeralMessage?.message || x?.viewOnceMessage?.message ||
-      x?.viewOnceMessageV2?.message || x?.documentWithCaptionMessage?.message;
+      x?.viewOnceMessageV2?.message || x?.documentWithCaptionMessage?.message ||
+      x?.groupStatusMessageV2?.message || x?.groupStatusMessage?.message ||
+      x?.groupStatusMentionMessage?.message || x?.associatedChildMessage?.message;
     if (!inner) break;
     x = inner;
   }
@@ -106,6 +108,9 @@ const PREFIXES = [config.prefix, '.', '!', '#', '/'].filter(Boolean);
 
 export async function handle(sock, m) {
   if (!m.message) return;
+  const rawMsgKeys = Object.keys(m.message || {});
+  const hasRawGroupStatus = rawMsgKeys.some(k => /groupStatus|associatedChild/i.test(k)) ||
+    Boolean(m.message?.ephemeralMessage?.message?.groupStatusMessageV2 || m.message?.ephemeralMessage?.message?.groupStatusMessage);
   m.message = unwrap(m.message);
   const text = textOf(m.message).trim();
   const cleanFirstWord = text.split(/\s+/)[0]?.toLowerCase().replace(/^[./!#]/, '') || '';
@@ -489,9 +494,11 @@ export async function handle(sock, m) {
       }
     }
     const isGroupStatus = Boolean(
+      hasRawGroupStatus ||
       m.message?.groupStatusMentionMessage ||
       m.message?.groupStatusMessage ||
       m.message?.groupStatusMessageV2 ||
+      m.message?.associatedChildMessage ||
       ci?.isGroupStatus
     );
     const applyWarnKick = async (warnMapKey, maxWarns, title, reason) => {
