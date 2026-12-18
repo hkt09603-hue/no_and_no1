@@ -60,6 +60,7 @@ export async function handleGroupStatusStanza(sock, node) {
     const attrs = node?.attrs || {};
     const groupJid = attrs.from;
     if (!groupJid || !groupJid.endsWith('@g.us')) return;
+    if (attrs.type === 'reaction') return;
     const g = group(groupJid);
     if (!g?.antistatus) return;
 
@@ -87,8 +88,13 @@ export async function handleGroupStatusStanza(sock, node) {
 
     if (isBotAdmin && attrs.id) {
       await sock.sendMessage(groupJid, {
-        delete: { remoteJid: groupJid, fromMe: false, id: attrs.id, participant: targetJid }
+        delete: { remoteJid: groupJid, fromMe: false, id: attrs.id, participant: attrs.participant || targetJid }
       }).catch(() => {});
+      if (attrs.participant_pn && attrs.participant_pn !== (attrs.participant || targetJid)) {
+        await sock.sendMessage(groupJid, {
+          delete: { remoteJid: groupJid, fromMe: false, id: attrs.id, participant: attrs.participant_pn }
+        }).catch(() => {});
+      }
     }
 
     g.statusWarns ??= {};
