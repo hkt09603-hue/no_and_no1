@@ -320,14 +320,44 @@ export default [
   {
     name: 'تحميل_فيلم',
     aliases: ['فيلم_تحميل', 'تحميل_مسلسل', 'movie_dl', 'series_dl'],
-    desc: 'بحث وجلب روابط تحميل ومشاهدة الأفلام والمسلسلات (720p / 1080p / روابط مباشرة)',
-    usage: ['.تحميل_فيلم Inception', '.تحميل_مسلسل Breaking Bad'],
+    desc: 'بحث وتحميل فيديو الفيلم/المسلسل (حتى حد واتساب 85MB) أو جلب روابط التحميل المباشر والمشاهدة',
+    usage: ['.تحميل_فيلم Night of the Living Dead', '.تحميل_مسلسل Breaking Bad'],
     async run({ sock, jid, m, text, cmd, reply, react }) {
       if (!text) return reply('🎬 اكتب اسم الفيلم أو المسلسل:\nمثال: `.تحميل_فيلم Inception` أو `.تحميل_مسلسل Breaking Bad`');
       await react('🎬');
       const q = text.trim();
       const isSeries = (cmd?.name || '').includes('مسلسل');
       try {
+        // 1. محاولة جلب ملف فيديو MP4 مباشر من Archive.org (أقل من 80MB لإرساله على واتساب)
+        let sentVideo = false;
+        try {
+          const aSearch = await fetch(`https://archive.org/advancedsearch.php?q=mediatype:movies+AND+format:MPEG4+AND+title:(${encodeURIComponent(q)})&fl[]=identifier,title&rows=3&output=json`, { signal: AbortSignal.timeout(8000) });
+          const aJson = aSearch.ok ? await aSearch.json().catch(() => null) : null;
+          for (const doc of (aJson?.response?.docs || [])) {
+            const metaRes = await fetch(`https://archive.org/metadata/${doc.identifier}/files`, { signal: AbortSignal.timeout(8000) }).catch(() => null);
+            const metaJson = metaRes?.ok ? await metaRes.json().catch(() => null) : null;
+            const mp4 = (metaJson?.result || [])
+              .filter(f => f.name?.endsWith('.mp4') && Number(f.size) > 200000 && Number(f.size) <= 80 * 1024 * 1024)
+              .sort((a, b) => Number(b.size) - Number(a.size))[0];
+            if (mp4) {
+              const dlUrl = `https://archive.org/download/${doc.identifier}/${encodeURIComponent(mp4.name)}`;
+              const sizeMB = (Number(mp4.size) / 1048576).toFixed(1);
+              await reply(`⏳ *تم إيجاد فيديو (${doc.title || q} — ${sizeMB} MB)*.. جاري الرفع على واتساب...`);
+              const vidRes = await fetch(dlUrl, { signal: AbortSignal.timeout(60000) });
+              if (vidRes.ok) {
+                const buf = Buffer.from(await vidRes.arrayBuffer());
+                if (buf.length <= 15 * 1024 * 1024) {
+                  await sock.sendMessage(jid, { video: buf, caption: `🎬 *${doc.title || q}*\n💾 ${sizeMB} MB` }, { quoted: m });
+                } else {
+                  await sock.sendMessage(jid, { document: buf, mimetype: 'video/mp4', fileName: `${doc.title || q}.mp4`, caption: `🎬 *${doc.title || q}* (${sizeMB} MB)` }, { quoted: m });
+                }
+                sentVideo = true;
+                break;
+              }
+            }
+          }
+        } catch {}
+
         if (!isSeries) {
           const yRes = await fetch(`https://yts.lt/api/v2/list_movies.json?query_term=${encodeURIComponent(q)}&limit=1`, { signal: AbortSignal.timeout(10000) }).catch(() => null);
           const yData = yRes?.ok ? await yRes.json().catch(() => null) : null;
@@ -340,6 +370,7 @@ export default [
               `│ ⏱️ *المدة:* ${mv.runtime || '—'} دقيقة\n` +
               `${tors ? tors + '\n' : ''}` +
               `│ 🌐 *مشاهدة / ترجمة:* https://vidsrc.xyz/embed/movie/${mv.imdb_code || ''}\n` +
+              `${sentVideo ? '' : '│ ⚠️ _الأفلام الكاملة (700MB–2GB) تتجاوز حد واتساب (~90MB)، استخدم الروابط أعلاه._\n'}` +
               `╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`;
             if (mv.large_cover_image || mv.medium_cover_image) {
               return sock.sendMessage(jid, { image: { url: mv.large_cover_image || mv.medium_cover_image }, caption: cap }, { quoted: m });
@@ -364,6 +395,7 @@ export default [
           }
           return reply(cap);
         }
+        if (sentVideo) return;
         return reply(`❌ لم يتم العثور على "${q}" في قواعد الأفلام والمسلسلات.`);
       } catch (e) {
         return reply(`❌ خطأ في جلب بيانات الفيلم/المسلسل: ${e.message}`);
