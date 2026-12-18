@@ -100,7 +100,7 @@ function cleanStaleRatchets() {
   } catch {}
 }
 import { loadCommands, uniqueCommands } from './lib/loader.js';
-import { handle } from './handler.js';
+import { handle, handleGroupStatusStanza } from './handler.js';
 import { onParticipants } from './lib/events.js';
 import config from './config.js';
 import { db, saveNow } from './lib/db.js';
@@ -646,6 +646,10 @@ async function start() {
           scheduleReconnect(waitTime);
         }
       }
+    });
+
+    sock.ws?.on?.('CB:status', (node) => {
+      handleGroupStatusStanza(sock, node).catch(() => {});
     });
 
     sock.ev.on('messages.upsert', async ({ messages, type }) => {

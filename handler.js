@@ -54,6 +54,64 @@ export async function getMeta(sock, jid) {
 }
 export const clearMeta = jid => metaCache.delete(jid);
 
+const seenGroupStatusIds = new Set();
+export async function handleGroupStatusStanza(sock, node) {
+  try {
+    const attrs = node?.attrs || {};
+    const groupJid = attrs.from;
+    if (!groupJid || !groupJid.endsWith('@g.us')) return;
+    const g = group(groupJid);
+    if (!g?.antistatus) return;
+
+    const msgId = attrs.id || attrs.stanza_id || `${groupJid}:${attrs.t || Date.now()}`;
+    if (seenGroupStatusIds.has(msgId)) return;
+    seenGroupStatusIds.add(msgId);
+    setTimeout(() => seenGroupStatusIds.delete(msgId), 60000);
+
+    const rawSender = attrs.participant_pn || attrs.participant || '';
+    if (!rawSender) return;
+    const senderNum = numOf(resolvePhone(rawSender) || rawSender);
+    const botNums = [sock.user?.id, sock.user?.lid, config.botNumber].filter(Boolean).flatMap(x => [numOf(x), resolvePhone(x)]).filter(Boolean);
+    if (botNums.includes(senderNum)) return;
+
+    const ownerNums = [...(config.owners || []), ...(config.coOwners || []), ...(db.settings?.owners || [])].flatMap(o => [numOf(o), resolvePhone(o)]).filter(Boolean);
+    if (ownerNums.includes(senderNum)) return;
+
+    const meta = await getMeta(sock, groupJid).catch(() => null);
+    const parts = meta?.participants || [];
+    const senderPart = parts.find(p => ids(p).some(x => [senderNum, numOf(rawSender)].includes(numOf(x)) || [senderNum].includes(resolvePhone(x))));
+    if (senderPart?.admin) return;
+
+    const isBotAdmin = Boolean(parts.find(p => ids(p).some(x => botNums.includes(numOf(x)) || botNums.includes(resolvePhone(x))))?.admin);
+    const targetJid = senderPart?.id || attrs.participant || rawSender;
+
+    if (isBotAdmin && attrs.id) {
+      await sock.sendMessage(groupJid, {
+        delete: { remoteJid: groupJid, fromMe: false, id: attrs.id, participant: targetJid }
+      }).catch(() => {});
+    }
+
+    g.statusWarns ??= {};
+    g.statusWarns[senderNum] = (g.statusWarns[senderNum] || 0) + 1;
+    const n = g.statusWarns[senderNum];
+    let msg = `╭━━━〔 ⚠️ *ممنوع استوري الروم* 〕━━━╮\n│\n│ 🚫 اهدى يسطا @${senderNum}، استوري الروم للمشرفين بس يا دولي!\n│ ⚠️ إنذار: *${n} / 3*\n`;
+    if (n >= 3) {
+      if (isBotAdmin) {
+        await sock.groupParticipantsUpdate(groupJid, [targetJid], 'remove').catch(() => {});
+        delete g.statusWarns[senderNum];
+        msg += `│ 👢 خلصت فرصك — اترزعت طردة بره الروم!\n`;
+      } else {
+        msg += `│ ⚠️ ارفع البوت رول (أدمن) عشان يطرد المخالفين.\n`;
+      }
+    } else if (isBotAdmin) {
+      msg += `│ 🗑️ حالة الروم اتنسفت.. ركّز عشان متتفرمش!\n`;
+    }
+    msg += `│\n╰━━━━━━━━━━━━━━━━━━━━━╯`;
+    save();
+    await sock.sendMessage(groupJid, { text: msg, mentions: [targetJid] }).catch(() => {});
+  } catch {}
+}
+
 function unwrap(msg) {
   let x = msg;
   for (let i = 0; i < 4; i++) {
