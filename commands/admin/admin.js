@@ -2,6 +2,7 @@
 // 🛡️ TOKIBOT - REAL GROUP ADMIN & PROTECTION
 // ══════════════════════════════════════════════════════════════
 
+import config from '../../config.js';
 import { db, save, saveNow } from '../../lib/db.js';
 import { numOf, execGroupParticipantAction, getEgyptNow, resolvePhone } from '../../lib/utils.js';
 import { clearMeta } from '../../handler.js';

@@ -130,7 +130,7 @@ export default [
       try {
         const fs = await import('fs');
         const { fetchFile } = await import('./download.js');
-        const file = await fetchFile('video', `${text.trim()} tiktok`);
+        const file = await fetchFile('video', `${text.trim()} shorts`).catch(() => fetchFile('video', text.trim()));
         try {
           const buf = fs.default.readFileSync(file);
           await sock.sendMessage(jid, { video: buf, caption: `🎬 *نتيجة البحث:* ${text}\n⚡ NO & NO` }, { quoted: m });
@@ -177,7 +177,21 @@ export default [
     async run({ sock, jid, m, text, reply }) {
       if (!text) return reply('💡 اكتب اسم الأنمي: *.انمي One Piece* أو *.انمي Attack on Titan*');
       try {
-        const res = await fetch(`https://api.jikan.moe/v4/anime?q=${encodeURIComponent(text.trim())}&limit=1`, { signal: AbortSignal.timeout(10000) });
+        const gql = `query($s:String){Media(search:$s,type:ANIME){title{romaji english}episodes status averageScore seasonYear description(asHtml:false) siteUrl coverImage{large}}}`;
+        const ar = await fetch('https://graphql.anilist.co', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ query: gql, variables: { s: text.trim() } }),
+          signal: AbortSignal.timeout(10000)
+        }).catch(() => null);
+        const mAni = ar?.ok ? (await ar.json().catch(() => null))?.data?.Media : null;
+        if (mAni) {
+          const desc = String(mAni.description || '').replace(/<[^>]+>/g, '').trim().slice(0, 260);
+          const cap = `╭━━━〔 🎌 *${mAni.title?.romaji || mAni.title?.english}* 〕━━━╮\n│ ⭐ *التقييم:* ${mAni.averageScore ? (mAni.averageScore / 10).toFixed(1) : '—'} / 10\n│ 📺 *الحلقات:* ${mAni.episodes || 'مستمر'} | *الحالة:* ${mAni.status || '—'}\n│ 📅 *السنة:* ${mAni.seasonYear || '—'}\n│ 📖 *القصة:* ${desc}...\n│ 🔗 ${mAni.siteUrl}\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`;
+          if (mAni.coverImage?.large) return sock.sendMessage(jid, { image: { url: mAni.coverImage.large }, caption: cap }, { quoted: m });
+          return reply(cap);
+        }
+        const res = await fetch(`https://api.jikan.moe/v4/anime?q=${encodeURIComponent(text.trim())}&limit=1`, { signal: AbortSignal.timeout(12000) });
         const d = await res.json();
         const a = d?.data?.[0];
         if (!a) return reply(`❌ لم يتم العثور على أنمي باسم "${text}".`);
@@ -206,7 +220,21 @@ export default [
     async run({ sock, jid, m, text, reply }) {
       if (!text) return reply('💡 اكتب اسم المانجا: *.مانجا Solo Leveling*');
       try {
-        const res = await fetch(`https://api.jikan.moe/v4/manga?q=${encodeURIComponent(text.trim())}&limit=1`, { signal: AbortSignal.timeout(10000) });
+        const gql = `query($s:String){Media(search:$s,type:MANGA){title{romaji english}chapters status averageScore description(asHtml:false) siteUrl coverImage{large}}}`;
+        const ar = await fetch('https://graphql.anilist.co', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ query: gql, variables: { s: text.trim() } }),
+          signal: AbortSignal.timeout(10000)
+        }).catch(() => null);
+        const mAni = ar?.ok ? (await ar.json().catch(() => null))?.data?.Media : null;
+        if (mAni) {
+          const desc = String(mAni.description || '').replace(/<[^>]+>/g, '').trim().slice(0, 260);
+          const cap = `╭━━━〔 📖 *${mAni.title?.romaji || mAni.title?.english}* 〕━━━╮\n│ ⭐ *التقييم:* ${mAni.averageScore ? (mAni.averageScore / 10).toFixed(1) : '—'} / 10\n│ 📚 *الفصول:* ${mAni.chapters || 'مستمرة'} | *الحالة:* ${mAni.status || '—'}\n│ 📖 *القصة:* ${desc}...\n│ 🔗 ${mAni.siteUrl}\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`;
+          if (mAni.coverImage?.large) return sock.sendMessage(jid, { image: { url: mAni.coverImage.large }, caption: cap }, { quoted: m });
+          return reply(cap);
+        }
+        const res = await fetch(`https://api.jikan.moe/v4/manga?q=${encodeURIComponent(text.trim())}&limit=1`, { signal: AbortSignal.timeout(12000) });
         const d = await res.json();
         const mg = d?.data?.[0];
         if (!mg) return reply(`❌ لم يتم العثور على مانجا باسم "${text}".`);
