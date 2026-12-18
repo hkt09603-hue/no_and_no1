@@ -43,7 +43,7 @@ export default [
       if (toDemote.length) {
         await sock.groupParticipantsUpdate(jid, toDemote, 'demote').catch(() => {});
       }
-      return reply(`⚔️ *تم تنفيذ الانقلاب والسيطرة الكاملة!*\n🔒 قفل الشات والإعدادات وسحب الرابط.\n📉 تم تنزيل *${toDemote.length}* مشرف.`);
+      return reply(`⚔️ *تم الانقلاب والسيطرة على الروم بالكامل يا زعيم!*\n🔒 قفلنا الشات والإعدادات وسحبنا اللينك.\n📉 اتسحب الرول من *${toDemote.length}* أدمن.`);
     }
   },
   {
@@ -60,13 +60,13 @@ export default [
       await sock.groupSettingUpdate(jid, 'announcement').catch(() => {});
       const targets = (meta?.participants || []).filter(p => !p.admin).map(p => p.id);
       if (!targets.length) return reply('ℹ️ لا يوجد أعضاء غير مشرفين للطرد.');
-      await reply(`⏳ *بدء التصفية الآمنة:* جاري طرد *${targets.length}* عضو تدريجياً (كل 1.5 ثانية)...`);
+      await reply(`⏳ *بدأت المفرمة الآمنة:* هيتشاط *${targets.length}* عضو بالتدريج كل 1.5 ثانية عشان الرقم ميتحظرش...`);
       let kicked = 0;
       for (const pid of targets) {
         await sock.groupParticipantsUpdate(jid, [pid], 'remove').then(() => { kicked++; }).catch(() => {});
         await new Promise(r => setTimeout(r, 1500));
       }
-      return reply(`✅ *اكتملت التصفية الآمنة!* تم طرد *${kicked}* عضو.`);
+      return reply(`✅ *خلصت المفرمة!* اترزع طردة لـ *${kicked}* عضو.`);
     }
   },
   {
@@ -237,7 +237,7 @@ export default [
       else g.shadowMuted.push(tNum);
       saveNow();
       await react(exists ? '🔊' : '🔇');
-      return reply(exists ? `🔊 تم فك العزل الصامت عن *@${tNum}*.` : `🔇 تم وضع *@${tNum}* في *العزل الصامت* — ستُحذف رسائله تلقائياً.`, [target]);
+      return reply(exists ? `🔊 اتفك العزل الصامت عن *@${tNum}*.` : `🔇 *@${tNum}* اتعزل في صمت — أي رسالة هيبعتها هتتنسف من غير ما يحس.`, [target]);
     }
   },
   {
@@ -282,7 +282,7 @@ export default [
       await sock.groupSettingUpdate(jid, 'announcement').catch(() => {});
       await sock.groupSettingUpdate(jid, 'locked').catch(() => {});
       await react('🔒');
-      return reply('🔒 تم تفعيل *القفل الحديدي*! أي رسالة من غير المطور ستُحذف فوراً.');
+      return reply('🔒 اتفعل *القفل الحديدي* بالضبّة والمفتاح! أي حد غير المطور هيتفرم كلامه.');
     }
   },
   {

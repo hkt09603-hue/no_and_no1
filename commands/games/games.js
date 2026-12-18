@@ -84,7 +84,7 @@ export default [
       ];
       const item = flags[Math.floor(Math.random() * flags.length)];
       games.set(jid, { type: 'quiz', answers: item.a, until: Date.now() + 60000 });
-      return reply(`╭───『 🌍 خمن علم الدولة 』───╮\n│\n│ ما هي الدولة صاحبة هذا العلم: [ ${item.q} ] ؟\n│\n╰────────────────────────╯\n💡 اكتب الإجابة في الشات مباشرة خلال 60 ثانية!`);
+      return reply(`╭───『 🌍 خمن علم الدولة يا شبح 』───╮\n│\n│ العلم ده بتاع أنهي دولة: [ ${item.q} ] ؟\n│\n╰────────────────────────╯\n💡 اكتب الإجابة في الشات علطول خلال 60 ثانية واكسب!`);
     }
   },
 
@@ -102,7 +102,7 @@ export default [
       ];
       const r = riddles[Math.floor(Math.random() * riddles.length)];
       games.set(jid, { type: 'quiz', answers: r.a, until: Date.now() + 60000 });
-      return reply(`🐾 *فزورة الحيوان:*\n"${r.q}"\n💡 اكتب الإجابة في الشات مباشرة!`);
+      return reply(`🐾 *فزورة على السريع:*\n"${r.q}"\n💡 اكتب اسم الحيوان في الشات يلا يا نجم!`);
     }
   },
 
@@ -176,7 +176,7 @@ export default [
       ];
       const item = qs[Math.floor(Math.random() * qs.length)];
       games.set(jid, { type: 'quiz', answers: item.a, until: Date.now() + 60000 });
-      return reply(`🎌 *سؤال أنمي:* ${item.q}\n💡 اكتب الإجابة في الشات مباشرة!`);
+      return reply(`🎌 *تحدي أنمي:* ${item.q}\n💡 اكتب الإجابة في الشات يلا يا وحش!`);
     }
   },
 
@@ -193,7 +193,7 @@ export default [
       ];
       const item = players[Math.floor(Math.random() * players.length)];
       games.set(jid, { type: 'quiz', answers: item.a, until: Date.now() + 60000 });
-      return reply(`⚽ *خمن اللاعب:* ${item.q}\n💡 اكتب اسم اللاعب في الشات مباشرة!`);
+      return reply(`⚽ *خمن الأسطورة:* ${item.q}\n💡 اكتب اسم اللاعب في الشات يسطا!`);
     }
   }
 ];

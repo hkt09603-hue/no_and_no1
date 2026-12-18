@@ -464,7 +464,7 @@ export async function handle(sock, m) {
     const emojiMatches = text.match(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu);
     if (text.length > 4000 || (emojiMatches && emojiMatches.length >= 120)) {
       if (isBotAdmin) await sock.sendMessage(jid, { delete: m.key }).catch(() => {});
-      await reply(`🛡️ *حماية Anti-Lag:* تم حذف رسالة ثقيلة من @${numOf(sender)} لتجنب تهنيج هواتف الأعضاء!`, [sender]);
+      await reply(`🛡️ *فرم اللّاج:* الرسالة التقيلة بتاعت @${numOf(sender)} اتنسفت قبل ما تهنج الروم يا شبح!`, [sender]);
       return;
     }
     if (g.frozen && isBotAdmin) {
@@ -500,28 +500,28 @@ export async function handle(sock, m) {
       g[warnMapKey] ??= {};
       g[warnMapKey][k] = (g[warnMapKey][k] || 0) + 1;
       const n = g[warnMapKey][k];
-      let msg = `╭━━━〔 ⚠️ *${title}* 〕━━━╮\n│\n│ 🚫 عذراً يا @${k}، ${reason}\n│ ⚠️ الإنذار: *${n} / ${maxWarns}*\n`;
+      let msg = `╭━━━〔 ⚠️ *${title}* 〕━━━╮\n│\n│ 🚫 اهدى يسطا @${k}، ${reason}\n│ ⚠️ إنذار: *${n} / ${maxWarns}*\n`;
       if (n >= maxWarns) {
         if (isBotAdmin) {
           await sock.groupParticipantsUpdate(jid, [sender], 'remove').catch(() => {});
           delete g[warnMapKey][k];
-          msg += `│ 👢 تم طردك تلقائياً لتجاوزك *${maxWarns}* إنذارات.\n`;
+          msg += `│ 👢 خلصت فرصك — اترزعت طردة بره الروم!\n`;
         } else {
-          msg += `│ ⚠️ يجب ترقية البوت لمشرف لتنفيذ الطرد.\n`;
+          msg += `│ ⚠️ ارفع البوت رول (أدمن) عشان يطرد المخالفين.\n`;
         }
       } else if (isBotAdmin) {
-        msg += `│ 🗑️ تم حذف الرسالة تلقائياً.\n`;
+        msg += `│ 🗑️ رسالتك اتنسفت.. ركّز عشان متتفرمش!\n`;
       }
       msg += `│\n╰━━━━━━━━━━━━━━━━━━━━━╯`;
       save();
       await reply(msg, [sender]);
     };
     if (g.antistatus && isGroupStatus) {
-      await applyWarnKick('statusWarns', 3, 'منع استوري الجروب', 'ممنوع تنزيل استوري أو منشن استوري للجروب لغير المشرفين!');
+      await applyWarnKick('statusWarns', 3, 'ممنوع استوري الروم', 'الاستوري ومنشن الروم لسه للمشرفين بس يا دولي!');
       return;
     }
     if (g.antilink && LINK_RE.test(text)) {
-      await applyWarnKick('linkWarns', 4, 'مانع الروابط', 'إرسال الروابط ممنوع في هذا الجروب!');
+      await applyWarnKick('linkWarns', 4, 'ممنوع اللينكات', 'ممنوع رمي لينكات هنا يسطا عشان متتفرمش!');
       return;
     }
     if (g.antiprofanity && text) {
@@ -531,11 +531,11 @@ export async function handle(sock, m) {
         const k = numOf(sender);
         g.warns[k] = (g.warns[k] || 0) + 1;
         const n = g.warns[k];
-        let msg = `┏━━━〔 🛡️ *فلتر الشتايم الثقيلة* 〕━━━┓\n┃ 🚫 ممنوع الألفاظ البذيئة يا @${k}!\n┃ ⚠️ تحذير: *${n} / 3*\n`;
+        let msg = `┏━━━〔 🛡️ *فلتر المجال • ممنوع الغلط* 〕━━━┓\n┃ 🚫 لسانك يا @${k}، الغلط ممنوع في الروم!\n┃ ⚠️ إنذار: *${n} / 3*\n`;
         if (n >= 3 && isBotAdmin) {
           await sock.groupParticipantsUpdate(jid, [sender], 'remove').catch(() => {});
           delete g.warns[k];
-          msg += `┃ 👢 تم طردك تلقائياً لتجاوزك 3 تحذيرات.\n`;
+          msg += `┃ 👢 كملت التلاتة — اترزعت طردة بره!\n`;
         }
         msg += `┗━━━━━━━━━━━━━━━━━━━━━━━━━━┛`;
         save();
@@ -563,7 +563,7 @@ export async function handle(sock, m) {
       if (arr.length >= 5) {
         groupSpamMap.set(spKey, []);
         if (isBotAdmin) await sock.sendMessage(jid, { delete: m.key }).catch(() => {});
-        await reply(`⚠️ هدي اللعب يا @${numOf(sender)}! ممنوع السبام في الجروب.`, [sender]);
+        await reply(`⚠️ اهدى يا شبح @${numOf(sender)}! بلاش سبام في الروم عشان متتشاطش.`, [sender]);
         return;
       }
     }
@@ -879,10 +879,10 @@ export async function handle(sock, m) {
     }
   }
 
-  if (cmd.group && !isGroup) return reply('⛔ هذا الأمر مخصص للمجموعات فقط.');
-  if (cmd.admin && !(isAdmin || isOwner || isCoOwner)) return reply('⛔ هذا الأمر مخصص لمشرفي المجموعة فقط.');
-  if (cmd.botAdmin && !isBotAdmin) return reply('⚠️ يجب ترقية البوت لمشرف أولاً ليتمكن من تنفيذ هذا الأمر.');
-  if (cmd.section === 'games' && isGroup && g.games === false && !(isOwner || isCoOwner)) return reply('🎮 تم تعطيل الألعاب في هذه المجموعة من قِبل الأدمن.');
+  if (cmd.group && !isGroup) return reply('⛔ الأمر ده للرومات والجروبات بس يا دولي.');
+  if (cmd.admin && !(isAdmin || isOwner || isCoOwner)) return reply('⛔ متعملش فيها أدمن يسطا — الأمر ده للمشرفين بس!');
+  if (cmd.botAdmin && !isBotAdmin) return reply('⚠️ ارفع البوت رول (أدمن) الأول يا زعيم عشان ينفذ.');
+  if (cmd.section === 'games' && isGroup && g.games === false && !(isOwner || isCoOwner)) return reply('🎮 الألعاب مقفولة في الروم من الإدارة يا معلم.');
 
   // تحديد الهدف (منشن / رد على رسالة / رقم)
   let quotedParticipant = ci?.participantPn || ci?.participant || ci?.participantAlt || null;

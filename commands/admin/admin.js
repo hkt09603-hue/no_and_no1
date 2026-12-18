@@ -16,11 +16,11 @@ export default [
     admin: true,
     group: true,
     async run({ sock, jid, target, partOf, meta, reply }) {
-      if (!target) return reply('⚠️ منشن الشخص أو رد على رسالته لطرده من المجموعة!');
+      if (!target) return reply('⚠️ منشن اللي عاوز تشوطه أو اعمل ريبلاي عليه يسطا!');
       const res = await execGroupParticipantAction(sock, jid, target, 'remove', partOf, meta);
       if (res.ok) {
         clearMeta(jid);
-        return reply(`🚪 *تم طرد العضو @${numOf(target)} بنجاح من المجموعة.* 👢`, [res.jid || target]);
+        return reply(`🚪 *اترزع طردة بره الروم:* @${numOf(target)} 👢`, [res.jid || target]);
       }
       return reply(`❌ ${res.error}`);
     }
@@ -46,7 +46,7 @@ export default [
           [p.id, p.jid, p.lid, p.phoneNumber].filter(Boolean).some(id => numOf(id) === numOf(target) || id === target)
         );
         if (['admin', 'superadmin'].includes(pObj?.admin)) {
-          return reply('⚠️ لا يمكن كتم مشرف في المجموعة! نزّله من الإشراف أولاً.');
+          return reply('⚠️ ده أدمن زيك يسطا! اسحب منه الرول الأول بعدين اكتمه.');
         }
 
         const keys = [...new Set([
@@ -143,7 +143,7 @@ export default [
       saveNow();
       await react('🔊');
       const dispNum = numOf(resolvePhone(target)) || numOf(target);
-      return reply(`🔊 *تم فك الكتم عن @${dispNum}!* يمكنه الكتابة في المجموعة الآن.`, [target]);
+      return reply(`🔊 *اتفتح المايك لـ @${dispNum}!* تقدر تتكلم في الروم تاني يا نجم.`, [target]);
     }
   },
 
@@ -157,7 +157,7 @@ export default [
     async run({ sock, jid, reply }) {
       try {
         await sock.groupSettingUpdate(jid, 'not_announcement');
-        return reply('🔓 *تم فتح المجموعة بنجاح. يمكن لكافة الأعضاء إرسال الرسائل الآن.*');
+        return reply('🔓 *الروم اتفتح للكل!* عيشوا حياتكم بس من غير صداع.');
       } catch (e) {
         return reply('❌ تأكد أن البوت مشرف في المجموعة.');
       }
@@ -172,7 +172,7 @@ export default [
     admin: true,
     group: true,
     async run({ sock, jid, target, partOf, meta, reply }) {
-      if (!target) return reply('⚠️ منشن العضو أو رد على رسالته لتحذيره!');
+      if (!target) return reply('⚠️ منشن الشخص أو اعمل ريبلاي عليه عشان ياخد إنذار!');
 
       db.groups[jid] ??= {};
       db.groups[jid].warns ??= {};
@@ -187,11 +187,11 @@ export default [
           clearMeta(jid);
           delete db.groups[jid].warns[num];
           save();
-          return reply(`⛔ *تجاوز العضو @${num} 3 إنذارات وتم طرده تلقائياً من المجموعة!* 🚪`, [res.jid || target]);
+          return reply(`⛔ *@${num} خلص التلات إنذارات واترزع طردة بره الروم!* 🚪`, [res.jid || target]);
         }
       }
 
-      return reply(`⚠️ *تم توجيه إنذار للعضو @${num}!*\n📊 عدد الإنذارات الحالي: [${count}/3]\n📌 تنبيه: عند وصول 3 إنذارات سيتم الطرد الفوري.`, [target]);
+      return reply(`⚠️ *خدت إنذار يا @${num}!*\n📊 رصيدك: [${count}/3]\n📌 التالتة هتطير بره الروم علطول.`, [target]);
     }
   },
 
@@ -203,11 +203,11 @@ export default [
     admin: true,
     group: true,
     async run({ sock, jid, target, partOf, meta, reply }) {
-      if (!target) return reply('⚠️ منشن العضو أو رد على رسالته لترقيته مشرفاً!');
+      if (!target) return reply('⚠️ منشن العضو أو اعمل ريبلاي عشان نرفعه رول!');
       const res = await execGroupParticipantAction(sock, jid, target, 'promote', partOf, meta);
       if (res.ok) {
         clearMeta(jid);
-        return reply(`👑 *تمت ترقية @${numOf(target)} ليصبح مشرفاً في المجموعة بنجاح!* 🎉`, [res.jid || target]);
+        return reply(`👑 *اترفع أدمن في الروم:* @${numOf(target)} — على وضعك يا دولي! 🎉`, [res.jid || target]);
       }
       return reply(`❌ ${res.error}`);
     }
@@ -221,11 +221,11 @@ export default [
     admin: true,
     group: true,
     async run({ sock, jid, target, partOf, meta, reply }) {
-      if (!target) return reply('⚠️ منشن المشرف أو رد على رسالته لتنزيله!');
+      if (!target) return reply('⚠️ منشن الأدمن أو اعمل ريبلاي عشان نسحب منه الرول!');
       const res = await execGroupParticipantAction(sock, jid, target, 'demote', partOf, meta);
       if (res.ok) {
         clearMeta(jid);
-        return reply(`📉 *تم تنزيل @${numOf(target)} لعضو عادي بنجاح.* 👤`, [res.jid || target]);
+        return reply(`📉 *اتسحب الرول من @${numOf(target)} ونزل عضو عادي!* 👤`, [res.jid || target]);
       }
       return reply(`❌ ${res.error}`);
     }
