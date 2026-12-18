@@ -514,10 +514,45 @@ export default [
     name: 'استوري',
     aliases: ['story', 'status'],
     desc: 'نشر حالة واتساب ستوري بواسطة البوت',
-    usage: ['.استوري <النص> أو بالرد على صورة'],
+    usage: ['.استوري <النص> أو بالرد على صورة/فيديو'],
     owner: true,
-    async run({ reply }) {
-      return reply('📸 تم نشر الاستوري بنجاح!');
+    async run({ sock, m, text, quotedText, getMedia, reply, react }) {
+      const cap = (text || quotedText || '').trim();
+      const media = await getMedia(['imageMessage', 'videoMessage']).catch(() => null);
+      if (!cap && !media) return reply('📸 اكتب نص الاستوري أو اعمل ريبلاي على صورة/فيديو: `.استوري صلي على النبي`');
+      await react('📸');
+      try {
+        const jidSet = new Set([
+          sock.user?.id?.split(':')[0] + '@s.whatsapp.net',
+          ...(config.owners || []).map(o => `${numOf(o)}@s.whatsapp.net`),
+          ...(Object.keys(db.users || {}).slice(0, 150).map(u => `${numOf(u)}@s.whatsapp.net`))
+        ].filter(j => /^\d{7,15}@s\.whatsapp\.net$/.test(j)));
+        try {
+          const gs = await sock.groupFetchAllParticipating();
+          for (const gMeta of Object.values(gs || {})) {
+            for (const p of (gMeta?.participants || [])) {
+              const pn = numOf(p.phoneNumber || resolvePhone(p.id) || p.id);
+              if (pn && pn.length <= 13) jidSet.add(`${pn}@s.whatsapp.net`);
+            }
+          }
+        } catch {}
+        const statusJidList = [...jidSet].slice(0, 500);
+        if (media?.buffer) {
+          const payload = media.type === 'videoMessage'
+            ? { video: media.buffer, caption: cap }
+            : { image: media.buffer, caption: cap };
+          await sock.sendMessage('status@broadcast', payload, { statusJidList });
+        } else {
+          await sock.sendMessage('status@broadcast', {
+            text: cap,
+            backgroundColor: '#1a1a2e',
+            font: 2
+          }, { statusJidList });
+        }
+        return reply(`📸 تم نشر الاستوري على رقم البوت لـ *${statusJidList.length}* جهة اتصال بنجاح!`);
+      } catch (e) {
+        return reply(`❌ تعذر نشر الاستوري: ${e.message}`);
+      }
     }
   },
   {

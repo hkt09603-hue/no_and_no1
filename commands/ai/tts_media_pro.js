@@ -47,8 +47,9 @@ export default [
       const topic = (text || '').trim();
       if (!topic) return reply('🎵 *الاستخدام:* `.صنع_اغنية <الموضوع أو الكلمات>`');
       await react('🎵');
-      const lyrics = await queryCustomAI(`song_${sender}`, `اكتب 4 أبيات غنائية قصيرة موزونة وملهمة بالعربية عن (${topic}) بدون أي مقدمات أو عناوين، فقط الأبيات:`, '1');
-      const cleanLyrics = String(lyrics || topic).replace(/[*_#`]/g, '').trim();
+      const lyricsRes = await queryCustomAI(`song_${sender}`, `اكتب 4 أبيات غنائية قصيرة موزونة وملهمة بالعربية عن (${topic}) بدون أي مقدمات أو عناوين، فقط الأبيات:`, '1');
+      const rawLyrics = typeof lyricsRes === 'string' ? lyricsRes : (lyricsRes?.text || topic);
+      const cleanLyrics = String(rawLyrics).replace(/[*_#`]/g, '').trim() || topic;
       const voiceBuf = await synthesizeEdgeTTS(cleanLyrics, getUserVoice(sender)).catch(() => null);
       if (!voiceBuf?.length) return reply('❌ تعذر توليد الصوت البشري حالياً.');
 
@@ -89,8 +90,9 @@ export default [
       const prompt = (text || '').trim();
       if (!prompt) return reply('🎬 *الاستخدام:* `.فيديو_ذكاء <وصف المشهد>`');
       await react('🎬');
-      const enPrompt = await queryCustomAI(`vid_${sender}`, `Translate this scene description to a vivid cinematic English image prompt only (max 25 words, no extra text):\n${prompt}`, '1');
-      const cleanEn = String(enPrompt || prompt).replace(/["`\n]/g, ' ').trim();
+      const enRes = await queryCustomAI(`vid_${sender}`, `Translate this scene description to a vivid cinematic English image prompt only (max 25 words, no extra text):\n${prompt}`, '1');
+      const rawEn = typeof enRes === 'string' ? enRes : (enRes?.text || prompt);
+      const cleanEn = String(rawEn).replace(/["`\n]/g, ' ').trim();
       const imgUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(cleanEn)}?width=720&height=720&nologo=true`;
       const imgRes = await fetch(imgUrl, { signal: AbortSignal.timeout(25000) }).catch(() => null);
       if (!imgRes?.ok) return reply('❌ تعذر توليد المشهد حالياً، حاول بعد لحظات.');

@@ -7,6 +7,8 @@ import path from 'path';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import ffmpegInstaller from '@ffmpeg-installer/ffmpeg';
+import { safeSendAudio } from '../../lib/utils.js';
+import { synthesizeEdgeTTS, getUserVoice } from '../../lib/tts.js';
 
 const execFileAsync = promisify(execFile);
 const FFMPEG_BIN = ffmpegInstaller?.path || 'ffmpeg';
@@ -17,16 +19,17 @@ export default [
     aliases: ['صوت', 'فويس', 'قل', 'انطق', 'tts'],
     desc: 'تحويل النص إلى فويس صوتي طبيعي باللغة العربية وإرساله كريكورد',
     usage: ['.تحدث <النص الذي تريده>'],
-    async run({ sock, jid, m, text, reply }) {
+    async run({ sock, jid, m, sender, text, reply }) {
       if (!text) return reply('💡 اكتب النص الذي تريد تحويله لصوت: *.تحدث مرحباً بكم في بوت NO & NO*');
-      await reply('🎙️ *جاري تحويل النص إلى رسالة صوتية...* ⏳');
       try {
-        const url = `https://translate.google.com/translate_tts?ie=UTF-8&tl=ar&client=tw-ob&q=${encodeURIComponent(text)}`;
-        await sock.sendMessage(jid, {
-          audio: { url },
-          mimetype: 'audio/mp4',
-          ptt: true
-        }, { quoted: m });
+        let buf = await synthesizeEdgeTTS(text, getUserVoice(sender)).catch(() => null);
+        if (!buf?.length) {
+          const url = `https://translate.google.com/translate_tts?ie=UTF-8&tl=ar&client=tw-ob&q=${encodeURIComponent(text.slice(0, 200))}`;
+          const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(10000) });
+          if (res.ok) buf = Buffer.from(await res.arrayBuffer());
+        }
+        if (!buf?.length) return reply('❌ تعذر توليد الصوت حالياً.');
+        await safeSendAudio(sock, jid, buf, { ptt: true, quoted: m });
       } catch (e) {
         reply(`❌ تعذر توليد الصوت: ${e.message}`);
       }

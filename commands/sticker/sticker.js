@@ -111,14 +111,29 @@ export default [
       if (!text) return reply('💡 اكتب ايموجيين لدمجهم: *.ايموجي 😭+👑*');
       await react('✨');
       const parts = text.split(/[+\s,|/]+/).map(s => s.trim()).filter(Boolean);
-      const e1 = parts[0] || [...text][0] || '😭';
-      const e2 = parts[1] || [...text][1] || '👑';
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512">
-        <text x="160" y="310" font-size="230" text-anchor="middle">${e1}</text>
-        <text x="352" y="310" font-size="230" text-anchor="middle">${e2}</text>
-      </svg>`;
+      const emojis = [...(parts[0] || text)].filter(ch => ch.codePointAt(0) > 255);
+      const e1 = parts[0] || emojis[0] || '😭';
+      const e2 = parts[1] || emojis[1] || '👑';
+      const toTwemojiUrl = (em) => {
+        const cps = [...em].map(c => c.codePointAt(0).toString(16)).filter(h => h !== 'fe0f');
+        return `https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/72x72/${cps.join('-')}.png`;
+      };
       try {
-        const webpBuf = await sharp(Buffer.from(svg)).resize(512, 512).webp({ quality: 90 }).toBuffer();
+        const [r1, r2] = await Promise.all([
+          fetch(toTwemojiUrl(e1), { signal: AbortSignal.timeout(10000) }),
+          fetch(toTwemojiUrl(e2), { signal: AbortSignal.timeout(10000) })
+        ]);
+        if (!r1.ok || !r2.ok) return reply('❌ تعذر جلب صور الإيموجي، جرب إيموجيات أخرى مثل `.ايموجي 😭+👑`.');
+        const [b1, b2] = await Promise.all([
+          sharp(Buffer.from(await r1.arrayBuffer())).resize(240, 240).png().toBuffer(),
+          sharp(Buffer.from(await r2.arrayBuffer())).resize(240, 240).png().toBuffer()
+        ]);
+        const webpBuf = await sharp({
+          create: { width: 512, height: 512, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } }
+        }).composite([
+          { input: b1, left: 20, top: 136 },
+          { input: b2, left: 252, top: 136 }
+        ]).webp({ quality: 92 }).toBuffer();
         await sock.sendMessage(jid, { sticker: addExif(webpBuf) }, { quoted: m });
         await react('✅');
       } catch (e) {

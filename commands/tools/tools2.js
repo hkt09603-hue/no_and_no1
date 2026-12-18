@@ -34,7 +34,7 @@ export default [
     name: 'تحويل_صيغه',
     aliases: ['convert', 'تحويل_صيغة', 'صيغة', 'تغيير_صيغة'],
     desc: 'تحويل صيغ الوسائط: صوت، فيديو، ريكورد، صورة، أو مستند (رد على الوسائط)',
-    async run({ getMedia, args, send, reply, react }) {
+    async run({ sock, jid, getMedia, args, send, reply, react }) {
       const type = (args[0] || '').toLowerCase();
       const media = await getMedia(['imageMessage', 'videoMessage', 'audioMessage', 'stickerMessage', 'documentMessage']);
       if (!media) {
