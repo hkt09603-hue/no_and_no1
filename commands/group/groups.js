@@ -73,13 +73,22 @@ export default [
       reply('✅ تم حفظ نص التوديع بنجاح.');
     } },
 
-  { name: 'منع_الروابط', aliases: ['antilink'], desc: 'تشغيل أو إيقاف الحماية ضد نشر الروابط', admin: true,
+  { name: 'منع_الروابط', aliases: ['antilink'], desc: 'تشغيل أو إيقاف الحماية ضد نشر الروابط (طرد بعد 4 إنذارات)', admin: true, group: true,
     async run({ g, args, reply, isBotAdmin }) {
       const v = parseToggle(args[0]);
       if (v === null) return reply(usage('منع_الروابط'));
       g.antilink = v;
       save();
-      reply(`🔗 نظام منع الروابط: *${onoff(v)}*${v && !isBotAdmin ? '\n⚠️ (تنبيه: يجب ترقية البوت لمشرف ليتمكن من حذف الروابط تلقائياً)' : ''}`);
+      reply(`🔗 نظام منع الروابط (طرد عند 4 إنذارات): *${onoff(v)}*${v && !isBotAdmin ? '\n⚠️ (تنبيه: يجب ترقية البوت لمشرف ليتمكن من الحذف والطرد تلقائياً)' : ''}`);
+    } },
+
+  { name: 'منع_الاستوري', aliases: ['antistatus', 'منع_ستوري', 'حظر_الاستوري'], desc: 'منع غير المشرفين من تنزيل استوري للجروب (طرد بعد 3 إنذارات)', admin: true, group: true,
+    async run({ g, args, reply, isBotAdmin }) {
+      const v = parseToggle(args[0]);
+      if (v === null) return reply(usage('منع_الاستوري'));
+      g.antistatus = v;
+      save();
+      reply(`📸 نظام منع استوري الجروب (طرد عند 3 إنذارات): *${onoff(v)}*${v && !isBotAdmin ? '\n⚠️ (تنبيه: يجب ترقية البوت لمشرف ليتمكن من الحذف والطرد تلقائياً)' : ''}`);
     } },
 
   { name: 'حظر_الارقام_الوهمية', aliases: ['antifake', 'ارقام_وهمية', 'منع_الفيك'], desc: 'طرد أي رقم أجنبي/وهمي فور انضمامه للمجموعة', admin: true,
@@ -117,6 +126,7 @@ export default [
       t += `│ 👋 الترحيب: *${onoff(g.welcome)}*\n`;
       t += `│ 👋 التوديع: *${onoff(g.bye)}*\n`;
       t += `│ 🔗 منع الروابط: *${onoff(g.antilink)}*\n`;
+      t += `│ 📸 منع الاستوري: *${onoff(g.antistatus)}*\n`;
       t += `│ 🛡️ حظر الأرقام الوهمية: *${onoff(g.antifake)}*\n`;
       t += `│ 🎮 الألعاب: *${onoff(g.games)}*\n`;
       t += `│ 🚫 الكلمات الممنوعة: *${g.badwords.length}*\n`;

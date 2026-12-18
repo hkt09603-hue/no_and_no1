@@ -372,6 +372,16 @@ export default [
       for (let ci = 0; ci < pending.length; ci++) {
         const ch = pending[ci];
         try {
+          // فتح وإنهاء كل دروس الفصل (Lectures) تلقائياً لفتح الاختبار
+          const chMeta = await (await qReq(`https://me-tp.qureo.education/api/study/chapters/${ch.id}`)).json().catch(() => ({}));
+          const lectures = (chMeta?.lectures || []).sort((a, b) => a.seq - b.seq);
+          for (const lec of lectures) {
+            await putJson(`https://me-tp.qureo.education/api/study/students/lectures/${lec.id}`, {});
+            await sleep(200);
+            await putJson(`https://me-tp.qureo.education/api/study/students/lectures/${lec.id}/complete`, {});
+            await sleep(200);
+          }
+
           await putJson(`https://me-tp.qureo.education/api/study/students/chapters/${ch.id}/test`);
           const questions = await (await qReq(`https://me-tp.qureo.education/api/study/chapters/${ch.id}/test`)).json().catch(() => []);
           if (!Array.isArray(questions) || !questions.length) continue;

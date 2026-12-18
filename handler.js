@@ -488,11 +488,40 @@ export async function handle(sock, m) {
         return;
       }
     }
-    if (g.antilink && LINK_RE.test(text)) {
-      if (isBotAdmin) {
-        await sock.sendMessage(jid, { delete: m.key }).catch(() => {});
-        await reply(`╭━━━〔 ⚠️ *تنبيه أمني* 〕━━━╮\n│\n│ 🚫 عذراً يا @${numOf(sender)}، إرسال الروابط ممنوع!\n│ 🗑️ تم حذف الرسالة تلقائياً.\n│\n╰━━━━━━━━━━━━━━━━━━━━━╯`, [sender]);
+    const isGroupStatus = Boolean(
+      m.message?.groupStatusMentionMessage ||
+      m.message?.groupStatusMessage ||
+      m.message?.groupStatusMessageV2 ||
+      ci?.isGroupStatus
+    );
+    const applyWarnKick = async (warnMapKey, maxWarns, title, reason) => {
+      if (isBotAdmin) await sock.sendMessage(jid, { delete: m.key }).catch(() => {});
+      const k = numOf(sender);
+      g[warnMapKey] ??= {};
+      g[warnMapKey][k] = (g[warnMapKey][k] || 0) + 1;
+      const n = g[warnMapKey][k];
+      let msg = `╭━━━〔 ⚠️ *${title}* 〕━━━╮\n│\n│ 🚫 عذراً يا @${k}، ${reason}\n│ ⚠️ الإنذار: *${n} / ${maxWarns}*\n`;
+      if (n >= maxWarns) {
+        if (isBotAdmin) {
+          await sock.groupParticipantsUpdate(jid, [sender], 'remove').catch(() => {});
+          delete g[warnMapKey][k];
+          msg += `│ 👢 تم طردك تلقائياً لتجاوزك *${maxWarns}* إنذارات.\n`;
+        } else {
+          msg += `│ ⚠️ يجب ترقية البوت لمشرف لتنفيذ الطرد.\n`;
+        }
+      } else if (isBotAdmin) {
+        msg += `│ 🗑️ تم حذف الرسالة تلقائياً.\n`;
       }
+      msg += `│\n╰━━━━━━━━━━━━━━━━━━━━━╯`;
+      save();
+      await reply(msg, [sender]);
+    };
+    if (g.antistatus && isGroupStatus) {
+      await applyWarnKick('statusWarns', 3, 'منع استوري الجروب', 'ممنوع تنزيل استوري أو منشن استوري للجروب لغير المشرفين!');
+      return;
+    }
+    if (g.antilink && LINK_RE.test(text)) {
+      await applyWarnKick('linkWarns', 4, 'مانع الروابط', 'إرسال الروابط ممنوع في هذا الجروب!');
       return;
     }
     if (g.antiprofanity && text) {
