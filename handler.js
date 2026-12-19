@@ -97,14 +97,23 @@ export async function handleGroupStatusStanza(sock, node) {
       }
     }
 
-    let msg = `╭━━━〔 🚫 *فرم استوري الروم* 〕━━━╮\n│\n│ 🚫 اهدى يسطا @${senderNum}، استوري الروم ممنوع نهائياً!\n`;
-    if (isBotAdmin) {
-      await sock.groupParticipantsUpdate(groupJid, [targetJid], 'remove').catch(() => {});
-      msg += `│ 👢 اترزعت طردة فورية من أول مرة بره الروم!\n`;
+    g.statusWarns ??= {};
+    g.statusWarns[senderNum] = (g.statusWarns[senderNum] || 0) + 1;
+    const n = g.statusWarns[senderNum];
+    let msg = `╭━━━〔 ⚠️ *ممنوع حالة الروم* 〕━━━╮\n│\n│ 🚫 اهدى يسطا @${senderNum}، تنزيل حالة للروم للمشرفين بس!\n│ ⚠️ إنذار: *${n} / 2*\n`;
+    if (n >= 2) {
+      if (isBotAdmin) {
+        await sock.groupParticipantsUpdate(groupJid, [targetJid], 'remove').catch(() => {});
+        delete g.statusWarns[senderNum];
+        msg += `│ 👢 خلصت الفرصتين — اترزعت طردة بره الروم!\n`;
+      } else {
+        msg += `│ ⚠️ ارفع البوت رول (أدمن) عشان يشوط المخالفين.\n`;
+      }
     } else {
-      msg += `│ ⚠️ ارفع البوت رول (أدمن) عشان يشوط المخالفين فوراً.\n`;
+      msg += `│ 📌 ليك فرصة أخيرة يا دولي.. المرة الجاية طرد فوري!\n`;
     }
     msg += `│\n╰━━━━━━━━━━━━━━━━━━━━━╯`;
+    save();
     await sock.sendMessage(groupJid, { text: msg, mentions: [targetJid] }).catch(() => {});
   } catch {}
 }
@@ -548,14 +557,6 @@ export async function handle(sock, m) {
         return;
       }
     }
-    const isGroupStatus = Boolean(
-      hasRawGroupStatus ||
-      m.message?.groupStatusMentionMessage ||
-      m.message?.groupStatusMessage ||
-      m.message?.groupStatusMessageV2 ||
-      m.message?.associatedChildMessage ||
-      ci?.isGroupStatus
-    );
     const applyWarnKick = async (warnMapKey, maxWarns, title, reason) => {
       if (isBotAdmin) await sock.sendMessage(jid, { delete: m.key }).catch(() => {});
       const k = numOf(sender);
@@ -578,20 +579,6 @@ export async function handle(sock, m) {
       save();
       await reply(msg, [sender]);
     };
-    if (g.antistatus && isGroupStatus) {
-      if (isBotAdmin) await sock.sendMessage(jid, { delete: m.key }).catch(() => {});
-      const k = numOf(sender);
-      let msg = `╭━━━〔 🚫 *فرم استوري الروم* 〕━━━╮\n│\n│ 🚫 اهدى يسطا @${k}، استوري الروم ممنوع نهائياً!\n`;
-      if (isBotAdmin) {
-        await sock.groupParticipantsUpdate(jid, [sender], 'remove').catch(() => {});
-        msg += `│ 👢 اترزعت طردة فورية من أول مرة بره الروم!\n`;
-      } else {
-        msg += `│ ⚠️ ارفع البوت رول (أدمن) عشان يشوط المخالفين فوراً.\n`;
-      }
-      msg += `│\n╰━━━━━━━━━━━━━━━━━━━━━╯`;
-      await reply(msg, [sender]);
-      return;
-    }
     if (g.antilink && LINK_RE.test(text)) {
       await applyWarnKick('linkWarns', 4, 'ممنوع اللينكات', 'ممنوع رمي لينكات هنا يسطا عشان متتفرمش!');
       return;
@@ -781,47 +768,7 @@ export async function handle(sock, m) {
     }
   }
 
-  // ===== الردود التلقائية المخصصة لكل جروب =====
-  if (isGroup && g?.autoReplies && !isCmd && !m.key.fromMe && text) {
-    const lowerTxt = text.trim().toLowerCase();
-    const matchedReply = g.autoReplies[lowerTxt];
-    if (matchedReply) {
-      return reply(matchedReply);
-    }
-  }
-
-  // ===== مترجم الجروب الفوري للرسائل الأجنبية =====
-  if (isGroup && g?.autoTranslate && !isCmd && !m.key.fromMe && text.length >= 8 && !/[\u0600-\u06FF]/.test(text) && /[a-zA-Z]{4,}/.test(text)) {
-    try {
-      const trRes = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ar&dt=t&q=${encodeURIComponent(text)}`, {
-        signal: AbortSignal.timeout(5000)
-      });
-      if (trRes.ok) {
-        const trJson = await trRes.json();
-        const translated = (trJson?.[0] || []).map(x => x?.[0] || '').join('').trim();
-        if (translated && /[\u0600-\u06FF]/.test(translated)) {
-          await reply(`🌐 *الترجمة الفورية:*\n${translated}`);
-        }
-      }
-    } catch {}
-  }
-
-  // ===== وضع العضو العادي في الجروب (رد تلقائي بالعامية المصرية) =====
-  if (isGroup && g?.memberMode && !isCmd && !m.key.fromMe && text.length >= 2) {
-    const now = Date.now();
-    const lastGrp = memberModeCooldown.get(jid) || 0;
-    if (now - lastGrp > 15000) {
-      memberModeCooldown.set(jid, now);
-      try {
-        const res = await queryCustomAI(`${jid}_member`, `رد على الرسالة دي في الجروب بجملة واحدة قصيرة أو سطرين بالعامية المصرية كأنك صاحبهم وعضو عادي بيهزر معاهم بدون أي رسمية:\n"${text}"`, '1');
-        const txt = typeof res === 'string' ? res : res?.text;
-        if (txt) return sock.sendMessage(jid, { text: txt.trim() }, { quoted: m }).catch(() => {});
-      } catch {}
-    }
-    return;
-  }
-
-  // ⛔ منع الرد التلقائي تماماً: البوت يرد فقط على الأوامر التي تبدأ بنقطة (.)
+  // ⛔ منع أي رد تلقائي تماماً: البوت يرد فقط على الأوامر التي تبدأ بنقطة (.)
   if (!isCmd) return;
 
   // تحديد البادئة المستخدمة (يدعم الأوامر ببادئة وبدون بادئة)
