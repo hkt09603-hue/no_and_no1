@@ -400,7 +400,7 @@ export async function handle(sock, m) {
     if (botReplyMode === 'self') return;
     if (botReplyMode === 'admins' && (!isGroup || !isAdmin)) return;
   }
-  if (isGroup && isCmd && db.settings.antiConflict && m.key?.id) {
+  if (isGroup && isCmd && (db.settings.antiConflict || g?.antiConflict) && m.key?.id) {
     global.__antiConflictHandled ??= new Set();
     if (global.__antiConflictHandled.has(m.key.id)) return;
     global.__antiConflictHandled.add(m.key.id);
@@ -510,6 +510,26 @@ export async function handle(sock, m) {
   // ===== حماية المجموعات (قبل الأوامر) =====
   if (isGroup && g) {
     g.lastActiveAt = Date.now();
+    // كشف البوتات الأخرى الحقيقي (بصمة Baileys + ردود مؤطرة/قنوات آلية)
+    if (!m.key.fromMe && !isBotSelf && !isOwner && !isCoOwner) {
+      const msgId = String(m.key?.id || '');
+      const isBaileysId = /^(3EB0|BAE5)[A-F0-9]{8,}$/i.test(msgId);
+      const hasBotFrame = /[╭╔┌┏].*〔.*〕.*[╮╗┐┓]|[╰╚└┗]━{5,}/.test(text || '');
+      const hasBotMenuWords = /عرض القناة|اوامر|الاوامر|menu|bot/i.test(text || '') && Boolean(getCI(m.message)?.forwardedNewsletterMessageInfo);
+      if (isBaileysId || (hasBotFrame && text.length > 40) || hasBotMenuWords) {
+        const sNum = numOf(resolvePhone(sender) || sender);
+        if (sNum) {
+          g.detectedBots ??= {};
+          const prev = g.detectedBots[sNum] || { count: 0, reasons: [] };
+          prev.count = (prev.count || 0) + 1;
+          prev.lastSeen = Date.now();
+          prev.jid = sender;
+          const reason = isBaileysId ? 'بصمة رسائل Baileys آلية' : (hasBotMenuWords ? 'قالب بوت مع قناة' : 'ردود مؤطرة آلية');
+          if (!prev.reasons.includes(reason)) prev.reasons.push(reason);
+          g.detectedBots[sNum] = prev;
+        }
+      }
+    }
     if (text && !m.key.fromMe) {
       global.__groupMsgHistory ??= {};
       const gh = (global.__groupMsgHistory[jid] ??= []);

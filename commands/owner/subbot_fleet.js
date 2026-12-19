@@ -229,15 +229,31 @@ export default [
   {
     name: 'فرعي_منع_تضارب',
     aliases: ['منع_تضارب', 'anti_conflict'],
-    category: 'owner',
-    owner: true,
-    desc: 'تنسيق الردود في الجروبات المشتركة بحيث يرد بوت واحد فقط على كل أمر — للمطور فقط',
-    usage: ['.فرعي_منع_تضارب تشغيل', '.فرعي_منع_تضارب إيقاف'],
-    async run({ args, reply, react }) {
+    category: 'admin',
+    admin: true,
+    desc: 'منع تضارب ردود البوتات في الروم بحيث يرد بوت واحد فقط على كل أمر — للمشرفين والمطور',
+    usage: ['.منع_تضارب تشغيل', '.منع_تضارب إيقاف'],
+    async run({ g, isGroup, isOwner, args, reply, react }) {
       const a = (args[0] || '').toLowerCase();
-      if (['تشغيل', 'on', '1'].includes(a)) { db.settings.antiConflict = true; saveNow(); await react('🤝'); return reply('🤝 تم *تفعيل منع التضارب* — سيرد بوت واحد فقط في أي جروب مشترك!'); }
-      if (['إيقاف', 'ايقاف', 'off', '0'].includes(a)) { db.settings.antiConflict = false; saveNow(); await react('⭕'); return reply('⭕ تم *إيقاف منع التضارب*.'); }
-      return reply(`🤝 حالة منع التضارب: *${db.settings.antiConflict ? 'مفعّل ✅' : 'متوقف ❌'}*`);
+      if (isGroup && g) {
+        if (['تشغيل', 'on', '1'].includes(a)) {
+          g.antiConflict = true;
+          saveNow();
+          await react('🤝');
+          return reply('🤝 تم *تفعيل منع التضارب* في الروم — بوت واحد بس هيرد على كل أمر!');
+        }
+        if (['إيقاف', 'ايقاف', 'off', '0'].includes(a)) {
+          g.antiConflict = false;
+          saveNow();
+          await react('⭕');
+          return reply('⭕ تم *إيقاف منع التضارب* في الروم.');
+        }
+        return reply(`🤝 حالة منع التضارب بالروم: *${g.antiConflict || db.settings.antiConflict ? 'مفعّل ✅' : 'متوقف ❌'}*\nالاستخدام: \`.منع_تضارب تشغيل\` أو \`.منع_تضارب إيقاف\``);
+      }
+      if (!isOwner) return reply('⛔ الأمر ده جوه الجروبات للمشرفين، أو في الخاص للمطور بس.');
+      if (['تشغيل', 'on', '1'].includes(a)) { db.settings.antiConflict = true; saveNow(); await react('🤝'); return reply('🤝 تم *تفعيل منع التضارب العام* — سيرد بوت واحد فقط في كل الجروبات!'); }
+      if (['إيقاف', 'ايقاف', 'off', '0'].includes(a)) { db.settings.antiConflict = false; saveNow(); await react('⭕'); return reply('⭕ تم *إيقاف منع التضارب العام*.'); }
+      return reply(`🤝 حالة منع التضارب العام: *${db.settings.antiConflict ? 'مفعّل ✅' : 'متوقف ❌'}*`);
     }
   },
   {
