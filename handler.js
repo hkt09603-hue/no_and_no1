@@ -714,9 +714,6 @@ export async function handle(sock, m) {
       u.level = lv;
       const bonus = lv * 100;
       u.money += bonus;
-      if (isGroup) {
-        reply(`╭━━━〔 🎊 *ترقية مستوى جديدة!* 〕━━━╮\n│\n│ 🌟 مبروك يا @${numOf(sender)}!\n│ 🆙 ارتقيت إلى المستوى: *Lv.${lv}*\n│ 🎖️ رتبتك الآن: *${getRank(lv)}*\n│ 🎁 مكافأة الترقية: *+${money(bonus)}* 💵\n│\n╰━━━━━━━━━━━━━━━━━━━━━╯`, [sender]);
-      }
     }
   }
   save();
