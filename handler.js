@@ -100,17 +100,17 @@ export async function handleGroupStatusStanza(sock, node) {
     g.statusWarns ??= {};
     g.statusWarns[senderNum] = (g.statusWarns[senderNum] || 0) + 1;
     const n = g.statusWarns[senderNum];
-    let msg = `╭━━━〔 ⚠️ *ممنوع حالة الروم* 〕━━━╮\n│\n│ 🚫 اهدى يسطا @${senderNum}، تنزيل حالة للروم للمشرفين بس!\n│ ⚠️ إنذار: *${n} / 2*\n`;
+    let msg = `╭━━━〔 ⚠️ *ممنوع استوري الروم* 〕━━━╮\n│\n│ 🚫 اهدى يسطا @${senderNum}، استوري الروم للمشرفين بس يا دولي!\n│ ⚠️ إنذار: *${n} / 2*\n`;
     if (n >= 2) {
       if (isBotAdmin) {
         await sock.groupParticipantsUpdate(groupJid, [targetJid], 'remove').catch(() => {});
         delete g.statusWarns[senderNum];
-        msg += `│ 👢 خلصت الفرصتين — اترزعت طردة بره الروم!\n`;
+        msg += `│ 👢 خلصت فرصتينك — اترزعت طردة بره الروم!\n`;
       } else {
         msg += `│ ⚠️ ارفع البوت رول (أدمن) عشان يشوط المخالفين.\n`;
       }
     } else {
-      msg += `│ 📌 ليك فرصة أخيرة يا دولي.. المرة الجاية طرد فوري!\n`;
+      msg += `│ 📌 دي أول فرصة ليك.. التانية هتطير بره الروم علطول!\n`;
     }
     msg += `│\n╰━━━━━━━━━━━━━━━━━━━━━╯`;
     save();
