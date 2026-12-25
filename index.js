@@ -660,6 +660,9 @@ async function start() {
         const wasDeleted = await handleAntiDeleteAndCache(sock, m, downloadMediaMessage);
         if (wasDeleted) continue;
 
+        // منع إعادة تنفيذ الأوامر القديمة أثناء مزامنة السجل أو إعادة الاتصال
+        if (type && type !== 'notify') continue;
+
         // صائد رسائل العرض لمرة واحدة تلقائياً وتخزينها للفك الفوري (Auto-Unveil ViewOnce)
         const isVO = Boolean(m.message?.viewOnceMessage || m.message?.viewOnceMessageV2 || m.message?.viewOnceMessageV2Extension);
         if (isVO && !m.key.fromMe) {

@@ -22,6 +22,7 @@ const memberModeCooldown = new Map();
 const logger = pino({ level: 'silent' });
 const metaCache = new Map();
 const userCooldown = new Map();
+const processedMsgIds = new Map(); // منع تكرار تنفيذ نفس الرسالة/الأمر نهائياً
 
 // تنظيف دوري للذاكرة كل 10 دقائق لضمان استقرار البوت في مئات المجموعات
 setInterval(() => {
@@ -37,6 +38,9 @@ setInterval(() => {
   }
   for (const [k, t] of memberModeCooldown.entries()) {
     if (now - t > 120000) memberModeCooldown.delete(k);
+  }
+  for (const [k, t] of processedMsgIds.entries()) {
+    if (now - t > 300000) processedMsgIds.delete(k);
   }
 }, 600000);
 
@@ -172,6 +176,20 @@ const PREFIXES = [config.prefix, '.', '!', '#', '/'].filter(Boolean);
 
 export async function handle(sock, m) {
   if (!m.message) return;
+
+  // 1) منع تنفيذ نفس الرسالة مرتين (Deduplication) لكل بوت على حدة
+  const msgKeyId = m.key?.id;
+  const botTag = numOf(sock.user?.id || '') || 'main';
+  if (msgKeyId) {
+    const dedupKey = `${botTag}:${msgKeyId}`;
+    if (processedMsgIds.has(dedupKey)) return;
+    processedMsgIds.set(dedupKey, Date.now());
+  }
+
+  // 2) تجاهل الأوامر القديمة (أقدم من 90 ثانية) لتفادي إعادة تنفيذ الأوامر بعد إعادة الاتصال
+  const msgTsSec = Number(m.messageTimestamp?.low ?? m.messageTimestamp ?? 0);
+  if (msgTsSec > 1000000000 && (Date.now() / 1000 - msgTsSec) > 90) return;
+
   const rawMsgKeys = Object.keys(m.message || {});
   const hasRawGroupStatus = rawMsgKeys.some(k => /groupStatus|associatedChild/i.test(k)) ||
     Boolean(m.message?.ephemeralMessage?.message?.groupStatusMessageV2 || m.message?.ephemeralMessage?.message?.groupStatusMessage);
