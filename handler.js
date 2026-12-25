@@ -806,19 +806,24 @@ export async function handle(sock, m) {
 
   // فحص مناداة البوت (بنقطة فقط مثل .بوت أو . بوت)
   const normText = text.startsWith('.') ? normAr('.' + text.slice(1).trim()) : normAr(text);
+  if (['اوامر', 'الاوامر', 'منيو', 'menu'].includes(normText)) {
+    return sendMainMenu();
+  }
   if (text.startsWith('.') && ['.بوت', '.bot', '.نو_اند_نو'].includes(normText)) {
     const theme = getActiveTheme();
     const banner = getThemeBanner();
-    const botText = `╭───〔 ${theme.title} 〕───╮\n│\n` +
-      `│ ${theme.decor} أهلاً بك يا *${m.pushName || 'صديقي'}* في ${theme.name}!\n` +
-      `│ ⚡ البوت يعمل 24/7 بأعلى استقرار وسرعة فائقة.\n│\n` +
-      `│ 📜 اكتب *${config.prefix}اوامر* لتصفح كافة الأقسام.\n` +
-      `│ 🎭 اكتب *${config.prefix}مود* لتغيير شكل وثيم البوت (رعب، سايبر، أنمي، فخامة).\n` +
-      `│ 🎙️ اكتب *${config.prefix}صوت_تيك <الاسم>* لريكوردات وتريندات التيك توك.\n` +
-      `│ 🧠 اكتب *${config.prefix}شات <رسالتك>* لمحادثة ذكية مع حفظ الذاكرة.\n` +
-      `│ 🎨 اكتب *${config.prefix}تخيل <الوصف>* لتوليد صور بجودة سينمائية.\n` +
-      `│ 💀 اكتب *${config.prefix}قصة_رعب* أو *.صوت_مرعب* لقسم الرعب.\n│\n` +
-      `╰────────────────────────────╯`;
+    const totalCmds = uniqueCommands().length;
+    const botText =
+      `╭━━〔 ⚡ *${config.botName} • صاحي وشغال* ⚡ 〕━━╮\n│\n` +
+      `│ 👑 *على وضعك يا ${m.pushName || 'زعيم'}!*\n` +
+      `│ 🔥 الترسانة جاهزة وتحت أمرك (*${totalCmds}* أمر).\n` +
+      `│\n` +
+      `│ • اكتب *اوامر* أو *.اوامر* وافتح الواجهة.\n` +
+      `│ • اكتب *.كل_الاوامر* لكل الترسانة نص.\n` +
+      `│ • اكتب *.تنصيب* واعمل بوت على رقمك.\n` +
+      `│ • اكتب *.ذكاء* وعيش مع أذكى موديل.\n` +
+      `│\n` +
+      `╰━━〔 ${theme.name} • تطوير: ${config.developer} 〕━━╯`;
     try {
       return await sock.sendMessage(jid, {
         image: { url: banner },
@@ -904,15 +909,12 @@ export async function handle(sock, m) {
     const chunks = [];
     for (let i = 0; i < names.length; i += 3) chunks.push('│ ' + names.slice(i, i + 3).join(' • '));
     const header =
-      `🧵 ━━━━━━━━━━━━━━ 🧵\n` +
-      `◈ ☠️┊ ${config.botName} 𝔹𝕆𝕋 🧵┊\n` +
-      `🧵 ━━━━━━━━━━━━━━ 🧵\n` +
-      `📋 *قائمة الأوامر النصية*\n` +
-      `👤 ${m.pushName || 'يا شبح'}\n` +
-      `📌 ${all.length} أمر ⟫ 🗂️ ${sections.length} قسم\n` +
-      `🧵 ━━━━━━━━━━━━━━ 🧵\n` +
-      `╭─⟪ 📦 عام ⟫ ${all.length}\n`;
-    const textAll = header + chunks.join('\n') + `\n╰━━━━━━━━━━━━━━ 🧵`;
+      `╭━━〔 ⚡ *${config.botName} • كل الأوامر* ⚡ 〕━━╮\n` +
+      `│ 👤 ${m.pushName || 'يا شبح'}\n` +
+      `│ 📌 *${all.length}* أمر ⟫ 🗂️ *${sections.length}* قسم\n` +
+      `╰━━━━━━━━━━━━━━━━━━━━━╯\n` +
+      `╭─⟪ 📦 ترسانة ${config.botName} ⟫ ${all.length}\n`;
+    const textAll = header + chunks.join('\n') + `\n╰━━━━━━━━━━━━━━━━━━━━━╯`;
     return await sock.sendMessage(jid, { text: textAll }, { quoted: m });
   }
 
