@@ -560,8 +560,32 @@ export async function handle(sock, m) {
         if (lower.includes(w)) { sock.sendMessage(jid, { react: { text: em, key: m.key } }).catch(() => {}); break; }
       }
     }
+    if (text && g.stickerReacts && !m.key.fromMe) {
+      const lower = text.toLowerCase().trim();
+      const b64 = g.stickerReacts[lower];
+      if (b64) {
+        sock.sendMessage(jid, { sticker: Buffer.from(b64, 'base64') }, { quoted: m }).catch(() => {});
+      }
+    }
   }
   if (isGroup && !isAdmin && !isOwner) {
+    if (g.antiContacts && (m.message?.contactMessage || m.message?.contactsArrayMessage)) {
+      if (isBotAdmin) await sock.sendMessage(jid, { delete: m.key }).catch(() => {});
+      const k = numOf(sender);
+      g.contactWarns ??= {};
+      g.contactWarns[k] = (g.contactWarns[k] || 0) + 1;
+      const n = g.contactWarns[k];
+      let cMsg = `╭━━━〔 📇 *ممنوع جهات الاتصال* 〕━━━╮\n│\n│ 🚫 ممنوع رمي أرقام/جهات اتصال هنا يسطا @${k}!\n│ ⚠️ إنذار: *${n} / 3*\n`;
+      if (n >= 3 && isBotAdmin) {
+        await sock.groupParticipantsUpdate(jid, [sender], 'remove').catch(() => {});
+        delete g.contactWarns[k];
+        cMsg += `│ 👢 خلصت فرصك — اترزعت طردة بره الروم!\n`;
+      }
+      cMsg += `│\n╰━━━━━━━━━━━━━━━━━━━━━╯`;
+      save();
+      await reply(cMsg, [sender]);
+      return;
+    }
     const sClean = numOf(resolvePhone(sender) || sender);
     if ((g.quarantined || []).includes(sClean) || (g.shadowMuted || []).includes(sClean)) {
       if (isBotAdmin) await sock.sendMessage(jid, { delete: m.key }).catch(() => {});
