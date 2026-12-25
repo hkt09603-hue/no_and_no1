@@ -59,6 +59,7 @@ export async function getMeta(sock, jid) {
 export const clearMeta = jid => metaCache.delete(jid);
 
 const seenGroupStatusIds = new Set();
+const groupStatusCooldown = new Map();
 export async function handleGroupStatusStanza(sock, node) {
   try {
     const attrs = node?.attrs || {};
@@ -68,14 +69,27 @@ export async function handleGroupStatusStanza(sock, node) {
     const g = group(groupJid);
     if (!g?.antistatus) return;
 
-    const msgId = attrs.id || attrs.stanza_id || `${groupJid}:${attrs.t || Date.now()}`;
-    if (seenGroupStatusIds.has(msgId)) return;
-    seenGroupStatusIds.add(msgId);
-    setTimeout(() => seenGroupStatusIds.delete(msgId), 60000);
+    // 1) تجاهل أي حالة قديمة (أقدم من 60 ثانية) لتفادي إعادة التنبيه بعد إعادة الاتصال
+    const stTs = Number(attrs.t || 0);
+    if (stTs > 1000000000 && (Date.now() / 1000 - stTs) > 60) return;
+
+    // 2) منع تكرار معالجة نفس الحالة
+    const msgId = attrs.id || attrs.stanza_id;
+    if (!msgId) return;
+    const dedupKey = `${groupJid}:${msgId}`;
+    if (seenGroupStatusIds.has(dedupKey)) return;
+    seenGroupStatusIds.add(dedupKey);
+    setTimeout(() => seenGroupStatusIds.delete(dedupKey), 600000);
 
     const rawSender = attrs.participant_pn || attrs.participant || '';
     if (!rawSender) return;
     const senderNum = numOf(resolvePhone(rawSender) || rawSender);
+
+    // 3) كول داون 20 ثانية لكل عضو داخل نفس الجروب
+    const cdKey = `${groupJid}:${senderNum}`;
+    const lastHit = groupStatusCooldown.get(cdKey) || 0;
+    if (Date.now() - lastHit < 20000) return;
+    groupStatusCooldown.set(cdKey, Date.now());
     const botNums = [sock.user?.id, sock.user?.lid, config.botNumber].filter(Boolean).flatMap(x => [numOf(x), resolvePhone(x)]).filter(Boolean);
     if (botNums.includes(senderNum)) return;
 
@@ -104,17 +118,17 @@ export async function handleGroupStatusStanza(sock, node) {
     g.statusWarns ??= {};
     g.statusWarns[senderNum] = (g.statusWarns[senderNum] || 0) + 1;
     const n = g.statusWarns[senderNum];
-    let msg = `╭━━━〔 ⚠️ *ممنوع استوري الروم* 〕━━━╮\n│\n│ 🚫 اهدى يسطا @${senderNum}، استوري الروم للمشرفين بس يا دولي!\n│ ⚠️ إنذار: *${n} / 2*\n`;
+    let msg = `╭━━━〔 ⚠️ *ممنوع حالة الروم يا شبح* 〕━━━╮\n│\n│ 🚫 اركن على جنب يا @${senderNum}، حالات الروم بتاعت الإدارة بس مش لأي حد!\n│ ⚠️ إنذارك: *${n} / 2*\n`;
     if (n >= 2) {
       if (isBotAdmin) {
         await sock.groupParticipantsUpdate(groupJid, [targetJid], 'remove').catch(() => {});
         delete g.statusWarns[senderNum];
-        msg += `│ 👢 خلصت فرصتينك — اترزعت طردة بره الروم!\n`;
+        msg += `│ 👢 بح خلصت فرصك — اترزعت شلوت بره الروم على وضعك!\n`;
       } else {
-        msg += `│ ⚠️ ارفع البوت رول (أدمن) عشان يشوط المخالفين.\n`;
+        msg += `│ ⚠️ ارفعني رول (أدمن) يا زعيم عشان أشوطه بره علطول.\n`;
       }
     } else {
-      msg += `│ 📌 دي أول فرصة ليك.. التانية هتطير بره الروم علطول!\n`;
+      msg += `│ 📌 دي أول إنذار ليك.. التانية هتطير بره الروم من غير سلام!\n`;
     }
     msg += `│\n╰━━━━━━━━━━━━━━━━━━━━━╯`;
     save();
@@ -625,17 +639,17 @@ export async function handle(sock, m) {
       g[warnMapKey] ??= {};
       g[warnMapKey][k] = (g[warnMapKey][k] || 0) + 1;
       const n = g[warnMapKey][k];
-      let msg = `╭━━━〔 ⚠️ *${title}* 〕━━━╮\n│\n│ 🚫 اهدى يسطا @${k}، ${reason}\n│ ⚠️ إنذار: *${n} / ${maxWarns}*\n`;
+      let msg = `╭━━━〔 ⚠️ *${title}* 〕━━━╮\n│\n│ 🚫 اركن يا @${k}، ${reason}\n│ ⚠️ إنذارك: *${n} / ${maxWarns}*\n`;
       if (n >= maxWarns) {
         if (isBotAdmin) {
           await sock.groupParticipantsUpdate(jid, [sender], 'remove').catch(() => {});
           delete g[warnMapKey][k];
-          msg += `│ 👢 خلصت فرصك — اترزعت طردة بره الروم!\n`;
+          msg += `│ 👢 بح خلصت فرصك — اترزعت شلوت بره الروم!\n`;
         } else {
-          msg += `│ ⚠️ ارفع البوت رول (أدمن) عشان يطرد المخالفين.\n`;
+          msg += `│ ⚠️ ارفعني رول (أدمن) عشان أشوط المخالفين.\n`;
         }
       } else if (isBotAdmin) {
-        msg += `│ 🗑️ رسالتك اتنسفت.. ركّز عشان متتفرمش!\n`;
+        msg += `│ 🗑️ كلامك اتنسف.. ركّز عشان متتفرمش!\n`;
       }
       msg += `│\n╰━━━━━━━━━━━━━━━━━━━━━╯`;
       save();
