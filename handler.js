@@ -796,14 +796,12 @@ export async function handle(sock, m) {
 
   const sendMainMenu = async () => {
     const startMsgTime = m.messageTimestamp ? Number(m.messageTimestamp) * 1000 : Date.now() - 40;
-    const latency = Math.max(15, Math.min(300, Math.abs(Date.now() - startMsgTime)));
-    const content = mainMenu(m.pushName || 'صديقي', u, latency);
-    return await reply(content);
+    const latency = Math.max(15, Math.min(2500, Math.abs(Date.now() - startMsgTime)));
+    return await sendMainMenuWithSections(sock, jid, m.pushName || 'يا شبح', u, latency, m);
   };
 
   const sendSectionMenu = async (num) => {
-    const content = sectionMenu(num);
-    return await reply(content);
+    return await sendSectionMenuWithCommands(sock, jid, num, m);
   };
 
   // فحص مناداة البوت (بنقطة فقط مثل .بوت أو . بوت)
@@ -897,6 +895,25 @@ export async function handle(sock, m) {
       }
     }
     return sendMainMenu();
+  }
+
+  // 2.5 عرض كل الأوامر النصية دفعة واحدة (.كل_الاوامر / .اوامر_نص)
+  if (['كل_الاوامر', 'اوامر_نص', 'allcmds'].includes(normName)) {
+    const all = uniqueCommands();
+    const names = all.map(c => `.${c.name}`);
+    const chunks = [];
+    for (let i = 0; i < names.length; i += 3) chunks.push('│ ' + names.slice(i, i + 3).join(' • '));
+    const header =
+      `🧵 ━━━━━━━━━━━━━━ 🧵\n` +
+      `◈ ☠️┊ ${config.botName} 𝔹𝕆𝕋 🧵┊\n` +
+      `🧵 ━━━━━━━━━━━━━━ 🧵\n` +
+      `📋 *قائمة الأوامر النصية*\n` +
+      `👤 ${m.pushName || 'يا شبح'}\n` +
+      `📌 ${all.length} أمر ⟫ 🗂️ ${sections.length} قسم\n` +
+      `🧵 ━━━━━━━━━━━━━━ 🧵\n` +
+      `╭─⟪ 📦 عام ⟫ ${all.length}\n`;
+    const textAll = header + chunks.join('\n') + `\n╰━━━━━━━━━━━━━━ 🧵`;
+    return await sock.sendMessage(jid, { text: textAll }, { quoted: m });
   }
 
   // 3. أمر البحث عن الأوامر
