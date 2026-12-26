@@ -23,6 +23,13 @@ export default [
         db.groups[jid].frozen = true;
         save();
 
+        const freezeNotice = `╭───〔 ❄️ *حالة طوارئ: تم تجميد المجموعة* ❄️ 〕───╮\n│\n` +
+          `│ 🛑 *قرار رسمي صادر من مطور البوت!*\n` +
+          `│ 🔒 تم قفل وتجميد الشات بالكامل الآن.\n` +
+          `│ 🚫 يُمنع إرسال أي رسائل حتى صدور أمر فك التجميد.\n` +
+          `│ ⚖️ سيتم تطبيق العقوبات فوراً على أي محاولة إزعاج.\n│\n` +
+          `╰────────────────────────────╯`;
+
         await sock.sendMessage(jid, {
           image: getFixedBannerMedia(),
           caption: freezeNotice,
