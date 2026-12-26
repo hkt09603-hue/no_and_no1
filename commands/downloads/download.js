@@ -40,19 +40,21 @@ function ensureCookies() {
 export function ytdlp(args, timeout = 300000) {
   const cookieFile = ensureCookies();
   const baseArgs = ['--no-check-certificates', '--geo-bypass'];
+  if (FFMPEG_BIN && FFMPEG_BIN !== 'ffmpeg' && fs.existsSync(FFMPEG_BIN)) {
+    baseArgs.push('--ffmpeg-location', FFMPEG_BIN);
+  }
   if (cookieFile) {
     baseArgs.push('--cookies', cookieFile);
-  } else {
-    baseArgs.push('--extractor-args', 'youtube:player_client=tv_embedded,ios,web_safari');
   }
+  // المحاولة الأولى بالإعداد الافتراضي الحديث (visionos/m3u8) لأنه يعمل مباشرة على Railway بدون كوكيز
   const finalArgs = [...baseArgs, ...args];
   return new Promise((res, rej) => {
     execFile(BIN(), finalArgs, { timeout, maxBuffer: 50 * 1024 * 1024, windowsHide: true }, (err, out, errout) => {
       if (!err) return res(out);
       if (err.code === 'ENOENT') return rej(new Error('أداة yt-dlp غير مثبتة في النظام.'));
-      // محاولة ثانية بدون extractor-args في حال رفض العميل
+      // محاولة ثانية بعملاء احتياطيين في حال رفض الافتراضي
       if (!cookieFile) {
-        execFile(BIN(), ['--no-check-certificates', '--geo-bypass', ...args], { timeout, maxBuffer: 50 * 1024 * 1024, windowsHide: true }, (err2, out2, errout2) => {
+        execFile(BIN(), [...baseArgs, '--extractor-args', 'youtube:player_client=android,ios,web_safari', ...args], { timeout, maxBuffer: 50 * 1024 * 1024, windowsHide: true }, (err2, out2, errout2) => {
           if (!err2) return res(out2);
           const msg = String(errout2 || err2.message).split('\n').filter(Boolean).slice(-1)[0]?.slice(0, 300) || err2.message;
           rej(new Error(msg));
@@ -526,62 +528,73 @@ export async function fetchFile(kind, query) {
   }
 
   const stamp = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
+  // صيغ حديثة تدعم دمج bestvideo+bestaudio (مهم لأن يوتيوب الحديث يفصل الفيديو عن الصوت)
   const fmt = kind === 'audio'
-    ? 'bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/bestaudio/best'
-    : 'best[ext=mp4][filesize<80M]/best[ext=mp4]/best[filesize<80M]/best';
+    ? '140/bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/bestaudio/best'
+    : 'bestvideo[ext=mp4][vcodec^=avc1][height<=720]+bestaudio[ext=m4a]/bestvideo[ext=mp4][height<=480]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio/best[ext=mp4]/best';
 
-  // 1) بحث يوتيوب الحي النقي (بدون yt-dlp) + Piped / Invidious لضمان جلب الأغاني الجديدة كاملة بصيغة MP3
+  const runYtdlpDownload = async (targetQuery) => {
+    const dlArgs = [
+      '-f', fmt,
+      '--no-playlist',
+      '--max-filesize', '90M',
+      '--no-warnings',
+      ...(kind === 'audio' ? [] : ['--merge-output-format', 'mp4']),
+      '-o', path.join(TMP, `${stamp}.%(ext)s`),
+      targetQuery
+    ];
+    await ytdlp(dlArgs, 180000);
+    const f = fs.readdirSync(TMP).find(x => x.startsWith(stamp) && !x.endsWith('.part') && !x.endsWith('.ytdl'));
+    if (!f) throw new Error('فشل التحميل');
+    const out = path.join(TMP, f);
+    return kind === 'audio' ? await ensureCleanMp3(out) : out;
+  };
+
+  // 1) المحرك الأساسي الأسرع والأضمن: yt-dlp مباشرة (يدعم يوتيوب الحديث + دمج الفيديو والصوت)
+  try {
+    const directTarget = isUrl(query) || query.startsWith('ytsearch') || query.startsWith('scsearch')
+      ? query
+      : `ytsearch1:${query}`;
+    return await runYtdlpDownload(directTarget);
+  } catch (ytErr) {
+    console.log('yt-dlp primary failed:', ytErr?.message || ytErr);
+  }
+
+  // 2) احتياطي للصوت: SoundCloud الكامل (بدون مقاطع 30 ثانية)
   if (kind === 'audio' && !isUrl(query) && !query.startsWith('ytsearch') && !query.startsWith('scsearch')) {
-    const ytResults = await searchYouTubeLive(query);
-    for (const candidate of ytResults.slice(0, 4)) {
-      const piped = await fetchFromPiped(candidate.videoId, 'audio');
-      if (piped?.filePath) {
-        try { return await ensureCleanMp3(piped.filePath); } catch {}
-      }
-      const invByUrl = await fetchFromInvidious(`https://www.youtube.com/watch?v=${candidate.videoId}`, 'audio');
-      if (invByUrl?.filePath) {
-        try { return await ensureCleanMp3(invByUrl.filePath); } catch {}
-      }
-    }
-
-    // 2) احتياطي: SoundCloud الكامل فقط (بدون مقاطع 30 ثانية)
     const scFile = await fetchFromSoundCloudDirect(query);
     if (scFile) {
       try { return await ensureCleanMp3(scFile); } catch {}
     }
   }
 
-  // لو رابط يوتيوب مباشر: جرب Piped / Invidious أولاً
-  const ytUrlMatch = String(query).match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|shorts\/|embed\/))([a-zA-Z0-9_-]{11})/);
-  if (ytUrlMatch) {
-    const piped = await fetchFromPiped(ytUrlMatch[1], kind);
-    if (piped?.filePath) {
-      if (kind !== 'audio') return piped.filePath;
-      try { return await ensureCleanMp3(piped.filePath); } catch {}
-    }
-    const invDirect = await fetchFromInvidious(query, kind);
-    if (invDirect?.filePath) {
-      if (kind !== 'audio') return invDirect.filePath;
-      try { return await ensureCleanMp3(invDirect.filePath); } catch {}
-    }
-  }
-
+  // 3) احتياطي أخير: بحث يوتيوب الحي + Piped / Invidious
   try {
-    const target = pick(kind, query);
-    await ytdlp(['-f', fmt, '--no-playlist', '--max-filesize', '90M', '--no-warnings', '-o', path.join(TMP, `${stamp}.%(ext)s`), target]);
-    const f = fs.readdirSync(TMP).find(x => x.startsWith(stamp));
-    if (!f) throw new Error('فشل التحميل');
-    const out = path.join(TMP, f);
-    return kind === 'audio' ? await ensureCleanMp3(out) : out;
-  } catch (e) {
-    try {
-      const inv = await fetchFromInvidious(query, kind);
-      if (inv?.filePath && fs.existsSync(inv.filePath)) {
-        return kind === 'audio' ? await ensureCleanMp3(inv.filePath) : inv.filePath;
+    const ytUrlMatch = String(query).match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|shorts\/|embed\/))([a-zA-Z0-9_-]{11})/);
+    if (ytUrlMatch) {
+      const piped = await fetchFromPiped(ytUrlMatch[1], kind);
+      if (piped?.filePath) {
+        if (kind !== 'audio') return piped.filePath;
+        try { return await ensureCleanMp3(piped.filePath); } catch {}
       }
-    } catch {}
-    throw new Error('تعذر تحميل المقطع حالياً. يرجى تجربة اسم آخر أو إرسال رابط مباشر.');
-  }
+      const invDirect = await fetchFromInvidious(query, kind);
+      if (invDirect?.filePath) {
+        if (kind !== 'audio') return invDirect.filePath;
+        try { return await ensureCleanMp3(invDirect.filePath); } catch {}
+      }
+    } else if (!isUrl(query)) {
+      const ytResults = await searchYouTubeLive(query);
+      for (const candidate of ytResults.slice(0, 2)) {
+        const piped = await fetchFromPiped(candidate.videoId, kind);
+        if (piped?.filePath) {
+          if (kind !== 'audio') return piped.filePath;
+          try { return await ensureCleanMp3(piped.filePath); } catch {}
+        }
+      }
+    }
+  } catch {}
+
+  throw new Error('تعذر تحميل المقطع حالياً. جرب اسم تاني أو ابعت رابط مباشر يا شبح.');
 }
 
 async function sendDownloaded(c, kind, query, label) {
