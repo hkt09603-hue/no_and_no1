@@ -63,23 +63,53 @@ async function toOpus(buffer) {
   });
 }
 
-// دالة البحث التلقائي عن أي صوت في Myinstants للتريندات الجديدة
-async function searchMyinstants(query) {
+// دالة التحقق من تحميل ملف صوتي حقيقي (ترفض صفحات 404/HTML)
+async function downloadValidAudio(url) {
+  if (!url) return null;
   try {
-    const res = await fetch(`https://www.myinstants.com/api/v1/instants/?name=${encodeURIComponent(query)}`, {
-      headers: { 'User-Agent': 'Mozilla/5.0' },
-      signal: AbortSignal.timeout(12000),
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/125.0.0.0 Safari/537.36' },
+      signal: AbortSignal.timeout(15000),
     });
-    if (res.ok) {
-      const data = await res.json();
-      if (data?.results?.length > 0) {
+    if (!res.ok) return null;
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (ct.includes('text/html') || ct.includes('application/json')) return null;
+    const buffer = Buffer.from(await res.arrayBuffer());
+    if (buffer.length < 1000) return null;
+    const head = buffer.slice(0, 32).toString('utf8').toLowerCase();
+    if (head.includes('<!doctype') || head.includes('<html')) return null;
+    return buffer;
+  } catch {
+    return null;
+  }
+}
+
+// دالة البحث التلقائي عن أي صوت في Myinstants للتريندات الجديدة (HTML مباشر لأن الـ API أصبح يتطلب auth)
+async function searchMyinstants(query) {
+  const queries = [query];
+  const words = String(query || '').trim().split(/\s+/).filter(Boolean);
+  if (words.length >= 2) queries.push(words.slice(0, 2).join(' '));
+
+  for (const qTry of queries) {
+    try {
+      const res = await fetch(`https://www.myinstants.com/en/search/?name=${encodeURIComponent(qTry)}`, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/125.0.0.0 Safari/537.36',
+          'Accept-Language': 'ar,en;q=0.9',
+        },
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!res.ok) continue;
+      const html = await res.text();
+      const matches = [...html.matchAll(/play\('(\/media\/sounds\/[^']+\.(?:mp3|ogg|wav))'/gi)];
+      if (matches.length > 0) {
         return {
-          title: data.results[0].name,
-          url: data.results[0].sound,
+          title: qTry,
+          url: `https://www.myinstants.com${matches[0][1]}`,
         };
       }
-    }
-  } catch {}
+    } catch {}
+  }
   return null;
 }
 
@@ -105,62 +135,61 @@ export default [
 
       await react('🎙️');
 
-      let audioUrl = null;
-      let soundName = q;
-
-      // 1. البحث في القائمة الجاهزة
+      // 1. تجميع روابط مرشحة: القائمة الجاهزة + بحث Myinstants الحي
+      const candidates = [];
+      let matchedKey = null;
       for (const [key, url] of Object.entries(VIRAL_SOUNDS)) {
         if (q.includes(key) || key.includes(q)) {
-          audioUrl = url;
-          soundName = key;
+          matchedKey = key;
+          candidates.push(url);
           break;
         }
       }
 
-      // 2. إذا لم يكن بالقائمة، ابحث فورياً في خوادم أصوات التيك توك العالمية
-      if (!audioUrl) {
-        await reply(`🔍 جاري البحث عن ريكورد "${q}" في ترندات التيك توك...`);
-        const result = await searchMyinstants(q);
-        if (result?.url) {
-          audioUrl = result.url;
-          soundName = result.title;
-        }
-      }
-
-      if (!audioUrl) {
-        // 3. بديل ذكي لتحميل أي ساوند تيك توك من اسمه/كلامه مباشرة عبر محرك الصوت
-        try {
-          const fs = await import('fs');
-          const { fetchFile } = await import('../downloads/download.js');
-          let target = `${q} tiktok sound`;
-          try {
-            const dmRes = await fetch(`https://api.dailymotion.com/videos?search=${encodeURIComponent(q + ' tiktok')}&limit=3&fields=url`, { signal: AbortSignal.timeout(7000) });
-            const dmData = dmRes.ok ? await dmRes.json() : null;
-            if (dmData?.list?.[0]?.url) target = dmData.list[0].url;
-          } catch {}
-          const file = await fetchFile('audio', target).catch(() => fetchFile('audio', q));
-          try {
-            const buffer = fs.default.readFileSync(file);
-            await safeSendAudio(sock, jid, buffer, { ptt: true, quoted: m });
+      const trySendFromCandidates = async (urls) => {
+        for (const u of urls) {
+          const buf = await downloadValidAudio(u);
+          if (buf) {
+            await safeSendAudio(sock, jid, buf, { ptt: true }, m);
             await react('🔥');
-            return;
-          } finally {
-            try { fs.default.rmSync(file, { force: true }); } catch {}
+            return true;
           }
-        } catch (e) {
-          return reply(`❌ تعذر جلب ساوند مطابق لـ "${q}".\n💡 جرب تكتب جزء أوضح من الكلام أو اكتب *.قائمة_الاصوات*.`);
         }
+        return false;
+      };
+
+      // جرب القائمة الجاهزة أولاً إن وجد تطابق
+      if (candidates.length > 0 && await trySendFromCandidates(candidates)) {
+        return;
       }
 
-      try {
-        const res = await fetch(audioUrl, { headers: { 'User-Agent': 'Mozilla/5.0' } });
-        if (!res.ok) throw new Error('فشل تحميل الملف الصوتي');
-        const buffer = Buffer.from(await res.arrayBuffer());
+      // 2. بحث حي في Myinstants (بالجملة كاملة ثم بالمفتاح المطابق)
+      const searchRes = await searchMyinstants(q) || (matchedKey && matchedKey !== q ? await searchMyinstants(matchedKey) : null);
+      if (searchRes?.url && await trySendFromCandidates([searchRes.url])) {
+        return;
+      }
 
-        await safeSendAudio(sock, jid, buffer, { ptt: true }, m);
-        await react('🔥');
-      } catch (e) {
-        reply(`❌ حدث خطأ أثناء إرسال الصوت: ${e.message}`);
+      // 3. بديل ذكي لتحميل أي ساوند تيك توك من اسمه/كلامه عبر Dailymotion + محرك الصوت
+      try {
+        const fs = await import('fs');
+        const { fetchFile } = await import('../downloads/download.js');
+        let target = `${q} tiktok sound`;
+        try {
+          const dmRes = await fetch(`https://api.dailymotion.com/videos?search=${encodeURIComponent(q)}&limit=3&fields=url`, { signal: AbortSignal.timeout(7000) });
+          const dmData = dmRes.ok ? await dmRes.json() : null;
+          if (dmData?.list?.[0]?.url) target = dmData.list[0].url;
+        } catch {}
+        const file = await fetchFile('audio', target).catch(() => fetchFile('audio', q));
+        try {
+          const buffer = fs.default.readFileSync(file);
+          await safeSendAudio(sock, jid, buffer, { ptt: true }, m);
+          await react('🔥');
+          return;
+        } finally {
+          try { fs.default.rmSync(file, { force: true }); } catch {}
+        }
+      } catch {
+        return reply(`❌ تعذر جلب ساوند مطابق لـ "${q}".\n💡 جرب تكتب جزء أوضح من الكلام أو اكتب *.قائمة_الاصوات*.`);
       }
     },
   },
@@ -192,16 +221,21 @@ export default [
     async run({ reply, react, sock, jid, m }) {
       await react('🎲');
       const keys = Object.keys(VIRAL_SOUNDS);
-      const randomKey = keys[Math.floor(Math.random() * keys.length)];
-      const audioUrl = VIRAL_SOUNDS[randomKey];
+      const shuffled = [...keys].sort(() => Math.random() - 0.5).slice(0, 5);
 
-      try {
-        const res = await fetch(audioUrl, { headers: { 'User-Agent': 'Mozilla/5.0' } });
-        const buffer = Buffer.from(await res.arrayBuffer());
-        await safeSendAudio(sock, jid, buffer, { ptt: true }, m);
-      } catch (e) {
-        reply(`❌ فشل جلب الصوت: ${e.message}`);
+      for (const key of shuffled) {
+        let buf = await downloadValidAudio(VIRAL_SOUNDS[key]);
+        if (!buf) {
+          const found = await searchMyinstants(key);
+          if (found?.url) buf = await downloadValidAudio(found.url);
+        }
+        if (buf) {
+          await safeSendAudio(sock, jid, buf, { ptt: true }, m);
+          await react('🔥');
+          return;
+        }
       }
+      reply('❌ تعذر جلب صوت عشوائي حالياً، جرب مرة تانية.');
     },
   },
 ];

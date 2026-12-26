@@ -207,9 +207,8 @@ async function searchYouTubeLive(query) {
 }
 
 const PIPED_INSTANCES = [
-  'https://pipedapi.kavin.rocks',
-  'https://pipedapi.adminforge.de',
-  'https://api.piped.private.coffee'
+  'https://api.piped.private.coffee',
+  'https://pipedapi.kavin.rocks'
 ];
 
 async function fetchFromPiped(videoId, kind) {

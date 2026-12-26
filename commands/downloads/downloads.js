@@ -15,11 +15,36 @@ export default [
       if (!text) return reply('💡 *طريقة الاستخدام:*\n.بين <اسم ما تبحث عنه>\n\n📌 مثال: *.بين انمي جوجو* أو *.بين خلفيات دارك*');
       await reply(`🔍 *جاري البحث في بنترست عن [ ${text} ]...*`);
       try {
-        const res = await fetch(`https://api.siputzx.my.id/api/s/pinterest?query=${encodeURIComponent(text)}`);
-        const data = await res.json();
-        if (data && data.data && data.data.length > 0) {
-          const img = data.data[Math.floor(Math.random() * Math.min(10, data.data.length))];
-          const imgUrl = typeof img === 'string' ? img : (img.images_url || img.url);
+        let imgUrl = null;
+        // 1) محاولة API siputzx أولاً
+        try {
+          const res = await fetch(`https://api.siputzx.my.id/api/s/pinterest?query=${encodeURIComponent(text)}`, { signal: AbortSignal.timeout(7000) });
+          if (res.ok) {
+            const data = await res.json().catch(() => null);
+            if (data?.data?.length > 0) {
+              const img = data.data[Math.floor(Math.random() * Math.min(10, data.data.length))];
+              imgUrl = typeof img === 'string' ? img : (img.images_url || img.url);
+            }
+          }
+        } catch {}
+
+        // 2) بديل موثوق: Bing Images (يدعم صور Pinterest بجودة عالية)
+        if (!imgUrl) {
+          const bRes = await fetch(`https://www.bing.com/images/search?q=${encodeURIComponent(text + ' pinterest')}&form=HDRSC2`, {
+            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/125.0.0.0 Safari/537.36' },
+            signal: AbortSignal.timeout(10000),
+          });
+          if (bRes.ok) {
+            const html = await bRes.text();
+            const urls = [...html.matchAll(/murl&quot;:&quot;(https?:\/\/[^&"]+\.(?:jpg|jpeg|png|webp)[^&"]*)&quot;/gi)]
+              .map(x => x[1].replace(/&amp;/g, '&'));
+            if (urls.length > 0) {
+              imgUrl = urls[Math.floor(Math.random() * Math.min(8, urls.length))];
+            }
+          }
+        }
+
+        if (imgUrl) {
           return await sock.sendMessage(jid, {
             image: { url: imgUrl },
             caption: `📌 *نتيجة البحث في بنترست عن:* "${text}"\n⚡ NO & NO BOT`
