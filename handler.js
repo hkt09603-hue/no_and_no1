@@ -722,7 +722,7 @@ export async function handle(sock, m) {
         const k = numOf(sender);
         g.warns[k] = (g.warns[k] || 0) + 1;
         const n = g.warns[k];
-        let msg = `╭━━━〔 ⚠️ *كلمة محظورة* 〕━━━╮\n│\n│ 🚫 تم حذف رسالتك يا @${k} لاحتوائها على لفظ ممنوع!\n│ ⚠️ تحذير: *${n} / 3*\n`;
+        let msg = `╭━━━〔 ⚠️ *كلمة مش نضيفة* 〕━━━╮\n│\n│ 🚫 ابلع حذف يا @${k}، الكلام ده مش في الروم هنا!\n│ ⚠️ إنذارك: *${n} / 3*\n`;
         if (n >= 3) {
           await sock.groupParticipantsUpdate(jid, [sender], 'remove').catch(() => {});
           delete g.warns[k];
@@ -880,7 +880,7 @@ export async function handle(sock, m) {
   // 👑 الأمر السري للمطور فقط: .noandno
   if (['noandno', 'المطور_السرية', 'مطورين_سري'].includes(name)) {
     if (!isOwner) {
-      return reply('❌ عذراً، هذا الأمر غير معروف أو غير متاح.');
+      return reply('❌ اركن يسطا، الأمر ده مش موجود ولا متاح أصلاً.');
     }
     await react('👑');
     const secretText = secretOwnerMenu(m.pushName || 'المطور الأساسي');
@@ -890,7 +890,7 @@ export async function handle(sock, m) {
   // 🕶️ القسم السري للتحكم في البوتات الفرعية: .لوحة_الفرعيات / .تحكم_فرعي
   if (['لوحة_الفرعيات', 'تحكم_فرعي', 'submaster', 'سري_الفرعيات'].includes(name)) {
     if (!isOwner) {
-      return reply('❌ عذراً، هذا الأمر غير معروف أو غير متاح.');
+      return reply('❌ اركن يسطا، الأمر ده مش موجود ولا متاح أصلاً.');
     }
     await react('🕶️');
     const { subbotMasterMenu } = await import('./commands/owner/subbot_master.js');
@@ -935,7 +935,7 @@ export async function handle(sock, m) {
   // 3. أمر البحث عن الأوامر
   if (['بحث', 'search', 'find'].includes(name)) {
     const q = rawArgs.join(' ').toLowerCase().trim();
-    if (!q) return reply(`اكتب اسم الأمر أو جزء منه للبحث.\nمثال: *${usedPrefix || '.'}بحث استثمار*`);
+    if (!q) return reply(`🔍 اكتب اسم الأمر أو جزء منه يا شبح.\nمثال: *${usedPrefix || '.'}بحث استثمار*`);
     const all = uniqueCommands();
     const matched = all.filter(c =>
       c.name.includes(q) ||
@@ -943,7 +943,7 @@ export async function handle(sock, m) {
       (c.desc && c.desc.includes(q))
     );
     if (!matched.length) {
-      return reply(`❌ لم يتم العثور على أي أمر يطابق: "*${q}*". اكتب *${usedPrefix || '.'}اوامر* لتصفح الأقسام.`);
+      return reply(`❌ مفيش أمر بالاسم ده: "*${q}*" يا دولي.\n💡 اكتب *${usedPrefix || '.'}اوامر* وافتح الترسانة.`);
     }
     let res = `╭━━━〔 🔍 *نتائج البحث عن:* "${q}" 〕━━━╮\n│\n`;
     res += matched.map(c => `│ ▫️ *${usedPrefix || '.'}${c.name}*\n│    ↳ ${c.desc || '—'}`).join('\n│\n');
@@ -963,20 +963,20 @@ export async function handle(sock, m) {
         .slice(0, 3);
       if (suggestions.length) {
         const list = suggestions.map(x => `│ 🔹 *${usedPrefix}${x.name}* — ${x.desc || ''}`).join('\n');
-        return reply(`╭━━━〔 🔎 *هل تقصد أحد هذه الأوامر؟* 〕━━━╮\n│\n${list}\n│\n│ 💡 اكتب *${usedPrefix}اوامر* لعرض كل الأقسام.\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`);
+        return reply(`╭━━━〔 🔎 *تقصد واحد من دول يا شبح؟* 〕━━━╮\n│\n${list}\n│\n│ 💡 اكتب *${usedPrefix}اوامر* لكل الأقسام.\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`);
       }
     }
     return;
   }
 
   if (!isOwner && !isCoOwner && (db.settings.disabled || []).includes(cmd.name)) {
-    return reply('🚫 هذا الأمر معطّل مؤقتاً من قِبل إدارة البوت.');
+    return reply('🚫 الأمر ده مقفول مؤقتاً من إدارة المجال يسطا.');
   }
   if (!isOwner && (db.settings.disabledSections || []).includes(cmd.section)) {
-    return reply('🚫 هذا القسم معطّل مؤقتاً من قِبل المطور.');
+    return reply('🚫 القسم ده مقفول مؤقتاً من المطور يا دولي.');
   }
   if (!isOwner && ((subCfg.blockedSections || []).includes(cmd.section) || (subCfg.blockedCmds || []).includes(cmd.name))) {
-    return reply('🚫 هذا الأمر أو القسم غير متاح على هذا البوت الفرعي.');
+    return reply('🚫 الأمر أو القسم ده مش شغال على البوت الفرعي ده يا شبح.');
   }
 
   if (cmd.owner && !isOwner) {
@@ -984,7 +984,7 @@ export async function handle(sock, m) {
     if (isCoOwner && !DANGEROUS_FOR_CO_OWNERS.includes(cmd.name)) {
       // المطور الفرعي مصرح له بالأوامر العادية
     } else if (isCoOwner) {
-      return reply('⛔ هذا الأمر عالي الخطورة ومخصص للمطور الأساسي فقط.');
+      return reply('⛔ اركن على جنب يا كو، الأمر ده تقيل وبتاع المطور الأساسي بس!');
     } else {
       let allowedForAssistant = false;
       if (isAssistant) {
@@ -999,7 +999,7 @@ export async function handle(sock, m) {
       }
       if (!allowedForAssistant) {
         console.log('[OWNER-DENY]', JSON.stringify({ cmd: cmd.name, sender, sn, remoteJid: m.key.remoteJid, remoteJidAlt: m.key.remoteJidAlt, participant: m.key.participant, bot: sock.user?.id }));
-        return reply(isAssistant ? '⛔ ليس لديك الصلاحية المحددة لاستخدام هذا الأمر.' : '⛔ هذا الأمر مخصص لمطور البوت فقط.');
+        return reply(isAssistant ? '⛔ ممعاكش الصلاحية للأمر ده يا مساعد.' : '⛔ متلعبش هنا يسطا — الأمر ده للمطور بس!');
       }
     }
   }
@@ -1126,6 +1126,6 @@ export async function handle(sock, m) {
   } catch (e) {
     console.error(`خطأ في تشغيل الأمر ${name}:`, e);
     pushError(name, e);
-    reply(`╭━━━〔 ⚠️ *تنبيه خطأ* 〕━━━╮\n│\n│ ❌ حدث خطأ أثناء تنفيذ الأمر:\n│ 📌 *${String(e.message || e).slice(0, 180)}*\n│\n╰━━━━━━━━━━━━━━━━━━━━━╯`);
+    reply(`╭━━━〔 ⚠️ *عطل في الأمر* 〕━━━╮\n│\n│ ❌ الدنيا علقت وأنا بنفذ الأمر يا شبح:\n│ 📌 *${String(e.message || e).slice(0, 180)}*\n│\n╰━━━━━━━━━━━━━━━━━━━━━╯`);
   }
 }
