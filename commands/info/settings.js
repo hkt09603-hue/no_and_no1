@@ -28,12 +28,9 @@ export default [
       reply(t);
     } },
 
-  { name: 'المطور', aliases: ['owner', 'dev', 'صاحب_البوت'], desc: 'الحصول على بطاقة اتصال المطور المباشرة',
-    async run({ send, reply }) {
-      const num = config.owners[0];
-      const vcard = `BEGIN:VCARD\nVERSION:3.0\nFN:${config.developer}\nTEL;type=CELL;waid=${num}:+${num}\nEND:VCARD`;
-      await send({ contacts: { displayName: config.developer, contacts: [{ vcard }] } });
-      reply(`👑 *مطور البوت:* ${config.developer}\n📱 رقم الهاتف: wa.me/${num}`);
+  { name: 'المطور', aliases: ['owner', 'dev', 'صاحب_البوت'], desc: 'عرض معلومات المطور الرسمي للبوت',
+    async run({ reply }) {
+      return reply(`👑 *مطور البوت:* ${config.developer}\n🪪 *اليوزر:* @no_and_no\n📢 *القناة الرسمية:* ${config.channelLink}`);
     } },
 
   { name: 'عدد_الاوامر', aliases: ['cmdcount'], desc: 'عرض عدد الأوامر المفعلة',

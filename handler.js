@@ -497,6 +497,14 @@ export async function handle(sock, m) {
     await humanize(sock, jid, 'composing', db.settings?.smartThrottle ? 500 : 100, db.settings?.smartThrottle ? 1000 : 300);
 
     let textToSend = typeof t === 'string' ? t : String(t ?? '');
+    // إخفاء رقم المطور تماماً من أي رد واستبداله باليوزر @no_and_no
+    const ownerHideNums = [...new Set([...(config.owners || []), ...(config.coOwners || [])].map(numOf).filter(n => n && n.length >= 10 && n.length <= 13))];
+    for (const onum of ownerHideNums) {
+      textToSend = textToSend
+        .replace(new RegExp(`https?:\\/\\/wa\\.me\\/\\+?${onum}\\b[^\\s]*`, 'gi'), '@no_and_no')
+        .replace(new RegExp(`wa\\.me\\/\\+?${onum}\\b[^\\s]*`, 'gi'), '@no_and_no')
+        .replace(new RegExp(`\\+?${onum}\\b`, 'g'), '@no_and_no');
+    }
     const trimmed = textToSend.trim();
     const isAlreadyFramed = /[╭╔┌━═]/.test(trimmed) || trimmed.includes('```') || /^https?:\/\//i.test(trimmed);
     if (!isAlreadyFramed && trimmed.length > 0 && trimmed.length < 1800) {

@@ -12,13 +12,11 @@ export default [
     aliases: ['المطور', 'صاحب_البوت', 'owner'],
     desc: 'عرض بطاقة التواصل المباشر مع مطور البوت',
     usage: ['.مطور'],
-    async run({ sock, jid, reply }) {
-      const ownerPhone = (config.owners?.[0] || '201036042537').replace(/\D/g, '');
+    async run({ reply }) {
       return reply(`╭───『 👑 مطور البوت الرسمي 』───╮
 │
 │ 👤 *الاسم:* ${config.developer}
-│ 📱 *الهاتف:* +${ownerPhone}
-│ 💬 *واتساب مباشر:* https://wa.me/${ownerPhone}
+│ 🪪 *اليوزر:* @no_and_no
 │ 📢 *القناة الرسمية:* ${config.channelLink}
 │
 ╰────────────────────────╯`);
