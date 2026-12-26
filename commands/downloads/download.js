@@ -129,17 +129,42 @@ async function getAudioDurationSec(filePath) {
   return await runProbe(FFMPEG_BIN);
 }
 
+function isValidMp3File(filePath) {
+  try {
+    if (!filePath || !fs.existsSync(filePath)) return false;
+    const st = fs.statSync(filePath);
+    if (st.size < 8000) return false;
+    const fd = fs.openSync(filePath, 'r');
+    const hdr = Buffer.alloc(16);
+    fs.readSync(fd, hdr, 0, 16, 0);
+    fs.closeSync(fd);
+    const asText = hdr.toString('utf8').toLowerCase();
+    if (asText.includes('<!doc') || asText.includes('<html') || asText.includes('{')) return false;
+    const hasId3 = hdr[0] === 0x49 && hdr[1] === 0x44 && hdr[2] === 0x33; // "ID3"
+    const hasSync = hdr[0] === 0xFF && (hdr[1] & 0xE0) === 0xE0;
+    return hasId3 || hasSync;
+  } catch {
+    return false;
+  }
+}
+
 async function ensureCleanMp3(filePath) {
-  if (!filePath || !fs.existsSync(filePath)) return filePath;
+  if (!filePath || !fs.existsSync(filePath)) {
+    throw new Error('ملف الصوت غير موجود');
+  }
   const outMp3 = filePath.replace(/\.[^.]+$/, '') + '_clean.mp3';
 
   const runConv = (bin) => new Promise((resolve, reject) => {
     execFile(bin, [
-      '-y', '-i', filePath,
+      '-y',
+      '-fflags', '+genpts+discardcorrupt',
+      '-err_detect', 'ignore_err',
+      '-i', filePath,
       '-vn', '-map_metadata', '-1',
       '-ar', '44100', '-ac', '2',
       '-c:a', 'libmp3lame', '-b:a', '128k',
-      '-write_xing', '0',
+      '-id3v2_version', '3',
+      '-f', 'mp3',
       outMp3
     ], { timeout: 120000, windowsHide: true }, (err) => {
       if (err) reject(err);
@@ -150,14 +175,28 @@ async function ensureCleanMp3(filePath) {
   try {
     await runConv(FFMPEG_BIN);
   } catch {
-    if (FFMPEG_BIN !== 'ffmpeg') await runConv('ffmpeg').catch(() => {});
+    if (FFMPEG_BIN !== 'ffmpeg') {
+      await runConv('ffmpeg').catch(() => {});
+    }
   }
 
-  if (fs.existsSync(outMp3) && fs.statSync(outMp3).size > 8000) {
+  if (isValidMp3File(outMp3)) {
     try { fs.unlinkSync(filePath); } catch {}
     return outMp3;
   }
-  return filePath;
+  try { if (fs.existsSync(outMp3)) fs.unlinkSync(outMp3); } catch {}
+
+  // لو الملف الأصلي نفسه MP3 صالح، استخدمه بدل الفشل
+  if (isValidMp3File(filePath)) {
+    const renamed = filePath.toLowerCase().endsWith('.mp3') ? filePath : filePath.replace(/\.[^.]+$/, '') + '.mp3';
+    if (renamed !== filePath) {
+      try { fs.renameSync(filePath, renamed); return renamed; } catch {}
+    }
+    return filePath;
+  }
+
+  try { fs.unlinkSync(filePath); } catch {}
+  throw new Error('فشل تحويل الصوت إلى صيغة MP3 صالحة للتشغيل');
 }
 
 function parseLengthSec(lenStr = '') {
@@ -491,28 +530,40 @@ export async function fetchFile(kind, query) {
     ? 'bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/bestaudio/best'
     : 'best[ext=mp4][filesize<80M]/best[ext=mp4]/best[filesize<80M]/best';
 
-  // 1) بحث يوتيوب الحي النقي (بدون yt-dlp) + Piped / Invidious لضمان جلب الأغاني الجديدة كاملة
+  // 1) بحث يوتيوب الحي النقي (بدون yt-dlp) + Piped / Invidious لضمان جلب الأغاني الجديدة كاملة بصيغة MP3
   if (kind === 'audio' && !isUrl(query) && !query.startsWith('ytsearch') && !query.startsWith('scsearch')) {
     const ytResults = await searchYouTubeLive(query);
-    for (const candidate of ytResults.slice(0, 3)) {
+    for (const candidate of ytResults.slice(0, 4)) {
       const piped = await fetchFromPiped(candidate.videoId, 'audio');
-      if (piped?.filePath) return await ensureCleanMp3(piped.filePath);
+      if (piped?.filePath) {
+        try { return await ensureCleanMp3(piped.filePath); } catch {}
+      }
       const invByUrl = await fetchFromInvidious(`https://www.youtube.com/watch?v=${candidate.videoId}`, 'audio');
-      if (invByUrl?.filePath) return await ensureCleanMp3(invByUrl.filePath);
+      if (invByUrl?.filePath) {
+        try { return await ensureCleanMp3(invByUrl.filePath); } catch {}
+      }
     }
 
     // 2) احتياطي: SoundCloud الكامل فقط (بدون مقاطع 30 ثانية)
     const scFile = await fetchFromSoundCloudDirect(query);
-    if (scFile) return await ensureCleanMp3(scFile);
+    if (scFile) {
+      try { return await ensureCleanMp3(scFile); } catch {}
+    }
   }
 
   // لو رابط يوتيوب مباشر: جرب Piped / Invidious أولاً
   const ytUrlMatch = String(query).match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|shorts\/|embed\/))([a-zA-Z0-9_-]{11})/);
   if (ytUrlMatch) {
     const piped = await fetchFromPiped(ytUrlMatch[1], kind);
-    if (piped?.filePath) return kind === 'audio' ? await ensureCleanMp3(piped.filePath) : piped.filePath;
+    if (piped?.filePath) {
+      if (kind !== 'audio') return piped.filePath;
+      try { return await ensureCleanMp3(piped.filePath); } catch {}
+    }
     const invDirect = await fetchFromInvidious(query, kind);
-    if (invDirect?.filePath) return kind === 'audio' ? await ensureCleanMp3(invDirect.filePath) : invDirect.filePath;
+    if (invDirect?.filePath) {
+      if (kind !== 'audio') return invDirect.filePath;
+      try { return await ensureCleanMp3(invDirect.filePath); } catch {}
+    }
   }
 
   try {
@@ -544,9 +595,18 @@ async function sendDownloaded(c, kind, query, label) {
     if (buf.length > MAX) return reply('❌ حجم الملف يتجاوز الحد الأقصى لواتساب (95MB).');
     if (kind === 'audio') {
       const seconds = await getAudioDurationSec(file);
-      if (ext === 'mp3') await send({ audio: buf, mimetype: 'audio/mpeg', ptt: false, ...(seconds ? { seconds } : {}) });
-      else if (ext === 'm4a' || ext === 'mp4') await send({ audio: buf, mimetype: 'audio/mp4', ptt: false, ...(seconds ? { seconds } : {}) });
-      else await send({ document: buf, mimetype: 'audio/' + ext, fileName: path.basename(file) });
+      const cleanName = String(query || 'audio').replace(/[^\p{L}\p{N}\s_-]/gu, '').trim().slice(0, 40) || 'audio';
+      if (isValidMp3File(file)) {
+        await send({
+          audio: buf,
+          mimetype: 'audio/mpeg',
+          ptt: false,
+          fileName: `${cleanName}.mp3`,
+          ...(seconds ? { seconds } : {})
+        });
+      } else {
+        throw new Error('تعذر تجهيز ملف MP3 صالح للتشغيل، جرب اسم آخر أو رابط مباشر.');
+      }
     } else if (buf.length > 60 * 1024 * 1024 || ext !== 'mp4') {
       await send({ document: buf, mimetype: 'video/' + (ext || 'mp4'), fileName: path.basename(file) });
     } else {

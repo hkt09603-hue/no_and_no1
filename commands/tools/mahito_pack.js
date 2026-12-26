@@ -740,39 +740,76 @@ export default [
     aliases: ['online', 'الاونلاين', 'المتواجدين', 'listonline'],
     category: 'group',
     group: true,
-    desc: 'كشف الأعضاء المتصلين والنشطين حالياً في الروم (آخر 5 و30 دقيقة)',
+    desc: 'كشف الأعضاء الفاتحين نت / أونلاين حالياً في الروم حتى لو مبعتوش رسائل',
     usage: ['.المتصلين'],
     async run({ sock, jid, meta, reply, react }) {
       await react('🟢');
+      const participants = meta?.participants || [];
       try { await sock.presenceSubscribe(jid); } catch {}
+
+      // الاشتراك في حالة اتصال أعضاء الروم لفحص اللي فاتح واتساب فعلياً (بدون انتظار رسالة)
+      const targets = participants
+        .map(p => p.id)
+        .filter(id => id && !id.endsWith('@g.us'))
+        .slice(0, 60);
+      for (let i = 0; i < targets.length; i += 10) {
+        const batch = targets.slice(i, i + 10);
+        await Promise.allSettled(batch.map(id => sock.presenceSubscribe(id).catch(() => {})));
+      }
+      // انتظار قصير لوصول ردود presence.update من سيرفرات واتساب
+      await new Promise(r => setTimeout(r, 2500));
+
+      const upm = global.__userPresenceMap || {};
       const lsm = global.__lastSeenMap?.[jid] || {};
       const now = Date.now();
-      const online = [];
+      const seen = new Set();
+      const onlineNow = [];
       const recent = [];
+
+      // 1) كشف اللي فاتح نت فعلياً (available / composing / recording) خلال آخر دقيقتين
+      for (const p of participants) {
+        const pJid = p.id || '';
+        const rawNum = String(p.phoneNumber || pJid).split('@')[0].split(':')[0].replace(/\D/g, '');
+        if (!rawNum) continue;
+        const pres = upm[rawNum] || upm[pJid.split('@')[0].split(':')[0].replace(/\D/g, '')];
+        if (pres && ['available', 'composing', 'recording'].includes(pres.state) && (now - (pres.t || 0)) <= 120000) {
+          seen.add(rawNum);
+          onlineNow.push({ num: rawNum, id: pJid, state: pres.state, t: pres.t });
+        }
+      }
+
+      // 2) احتياطي: اللي بعت أو ظهر نشاطه في الروم آخر 30 دقيقة (ومش متسجل فوق)
       for (const [num, info] of Object.entries(lsm)) {
+        if (seen.has(num)) continue;
         const diffMin = Math.floor((now - (info.t || 0)) / 60000);
-        if (diffMin <= 5) online.push({ num, diffMin, ...info });
-        else if (diffMin <= 30) recent.push({ num, diffMin, ...info });
-      }
-      online.sort((a, b) => b.t - a.t);
-      recent.sort((a, b) => b.t - a.t);
-
-      const stateLabel = st => st === 'composing' ? 'يكتب... ✍️' : st === 'recording' ? 'يسجل صوت 🎤' : st === 'available' ? 'متصل الآن 🟢' : 'نشط الآن 💬';
-      const mentions = [...online, ...recent].slice(0, 25).map(x => x.id).filter(Boolean);
-
-      if (!online.length && !recent.length) {
-        return reply(`╭━━━〔 🟢 *رادار المتصلين* 〕━━━╮\n│\n│ ℹ️ مفيش نشاط مرصود في آخر 30 دقيقة.\n│ 💡 _أول ما أي عضو يكتب أو يظهر أونلاين هيتسجل هنا فوراً._\n│\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━╯`);
+        if (diffMin <= 5) onlineNow.push({ num, id: info.id, state: info.state || 'active', t: info.t });
+        else if (diffMin <= 30) recent.push({ num, id: info.id, diffMin, t: info.t });
       }
 
-      let msg = `╭━━━〔 🟢 *رادار المتصلين في الروم* 〕━━━╮\n│ 👥 إجمالي الأعضاء: *${meta?.participants?.length || '—'}*\n`;
-      if (online.length) {
-        msg += `│\n│ *🟢 متصلين الآن (${online.length}):*\n`;
-        msg += online.slice(0, 15).map((x, i) => `│ ${i + 1}. @${x.num} — ${stateLabel(x.state)}`).join('\n') + '\n';
+      onlineNow.sort((a, b) => (b.t || 0) - (a.t || 0));
+      recent.sort((a, b) => (b.t || 0) - (a.t || 0));
+
+      const stateLabel = st =>
+        st === 'composing' ? 'يكتب... ✍️' :
+        st === 'recording' ? 'يسجل صوت 🎤' :
+        st === 'available' ? 'فاتح نت / أونلاين 🟢' :
+        'نشط الآن 💬';
+      const mentions = [...onlineNow, ...recent].slice(0, 30).map(x => x.id).filter(Boolean);
+
+      if (!onlineNow.length && !recent.length) {
+        return reply(`╭━━━〔 🟢 *رادار المتصلين* 〕━━━╮\n│\n│ ℹ️ مفيش حد ظهر أونلاين حالياً (تم فحص *${targets.length}* عضو).\n│ 🔒 _ملحوظة: اللي قافل آخر ظهور/الأونلاين أو قافل التطبيق مش بيظهر من واتساب._\n│\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━╯`);
+      }
+
+      let msg = `╭━━━〔 🟢 *رادار المتصلين في الروم* 〕━━━╮\n│ 👥 إجمالي الأعضاء: *${participants.length}* | تم فحص: *${targets.length}*\n`;
+      if (onlineNow.length) {
+        msg += `│\n│ *🟢 فاتحين نت / متصلين الآن (${onlineNow.length}):*\n`;
+        msg += onlineNow.slice(0, 20).map((x, i) => `│ ${i + 1}. @${x.num} — ${stateLabel(x.state)}`).join('\n') + '\n';
       }
       if (recent.length) {
         msg += `│\n│ *🟡 نشطين قريباً (${recent.length}):*\n`;
         msg += recent.slice(0, 10).map((x, i) => `│ ${i + 1}. @${x.num} — منذ *${x.diffMin}* د`).join('\n') + '\n';
       }
+      msg += `│\n│ 🔒 _اللي مخبي الأونلاين أو قافل الواتس مش بيظهر بسبب خصوصية واتساب._\n`;
       msg += `╰━━━━━━━━━━━━━━━━━━━━━━━━━━╯`;
       return reply(msg, mentions);
     }

@@ -705,14 +705,24 @@ async function start() {
 
     sock.ev.on('presence.update', ({ id, presences }) => {
       try {
-        if (!id?.endsWith('@g.us') || !presences) return;
+        if (!presences) return;
         global.__lastSeenMap ??= {};
-        const lsm = (global.__lastSeenMap[id] ??= {});
+        global.__userPresenceMap ??= {};
         for (const [jidP, data] of Object.entries(presences)) {
           const st = data?.lastKnownPresence;
-          if (['available', 'composing', 'recording'].includes(st)) {
-            const pNum = numOf(resolvePhone(jidP) || jidP);
-            if (pNum) lsm[pNum] = { t: Date.now(), id: jidP, name: lsm[pNum]?.name || pNum, state: st };
+          const pNum = numOf(resolvePhone(jidP) || jidP);
+          if (!pNum) continue;
+          if (st) {
+            global.__userPresenceMap[pNum] = {
+              t: Date.now(),
+              id: jidP,
+              state: st,
+              lastSeen: data?.lastSeen || 0
+            };
+          }
+          if (id?.endsWith('@g.us') && ['available', 'composing', 'recording'].includes(st)) {
+            const lsm = (global.__lastSeenMap[id] ??= {});
+            lsm[pNum] = { t: Date.now(), id: jidP, name: lsm[pNum]?.name || pNum, state: st };
           }
         }
       } catch {}

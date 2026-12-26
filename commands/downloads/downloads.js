@@ -100,7 +100,13 @@ export default [
         const file = await fetchFile('audio', text.trim());
         try {
           const buf = fs.default.readFileSync(file);
-          await sock.sendMessage(jid, { audio: buf, mimetype: 'audio/mpeg' }, { quoted: m });
+          const safeName = text.trim().replace(/[^\p{L}\p{N}\s_-]/gu, '').trim().slice(0, 40) || 'spotify';
+          await sock.sendMessage(jid, {
+            audio: buf,
+            mimetype: 'audio/mpeg',
+            ptt: false,
+            fileName: `${safeName}.mp3`
+          }, { quoted: m });
           await react('✅');
         } finally {
           try { fs.default.rmSync(file, { force: true }); } catch {}
