@@ -518,26 +518,36 @@ export async function handle(sock, m) {
       }
     }
 
-    const fixedThumb = getFixedBannerBuffer();
-    const replyContext = {
-      ...channelContext,
-      ...(fixedThumb ? {
-        externalAdReply: {
-          title: config.botName,
-          body: `⚡ ${config.developer}`,
-          mediaType: 1,
-          thumbnail: fixedThumb,
-          renderLargerThumbnail: true,
-          sourceUrl: config.channelLink || 'https://whatsapp.com/channel/0029VbBvRjeHrDZmSEd8sV12'
+    const fixedBanner = getFixedBannerMedia();
+    const quoteOpt = (m.key.fromMe && !isGroup) ? {} : { quoted: m };
+
+    // إرسال كل رد بصورة الأنمي الموحدة (للردود حتى 1024 حرف) بدون تعارض externalAdReply + quoted
+    if (fixedBanner && textToSend.length > 0 && textToSend.length <= 1024) {
+      const imgPayload = {
+        image: fixedBanner,
+        caption: textToSend,
+        ...(mentions ? { mentions } : {}),
+        contextInfo: channelContext
+      };
+      return sock.sendMessage(jid, imgPayload, quoteOpt).catch(async (e) => {
+        console.log('فشل الرد بالصورة، إعادة المحاولة:', e.message);
+        try {
+          return await sock.sendMessage(jid, {
+            image: fixedBanner,
+            caption: textToSend,
+            ...(mentions ? { mentions } : {})
+          });
+        } catch {
+          return await sock.sendMessage(jid, mentions ? { text: textToSend, mentions } : { text: textToSend }).catch(() => {});
         }
-      } : {})
-    };
+      });
+    }
+
     const msgPayload = {
       text: textToSend,
       ...(mentions ? { mentions } : {}),
-      contextInfo: replyContext
+      contextInfo: channelContext
     };
-    const quoteOpt = (m.key.fromMe && !isGroup) ? {} : { quoted: m };
     return sock.sendMessage(jid, msgPayload, quoteOpt).catch(async e => {
       console.log('فشل الرد مع السياق، إعادة المحاولة:', e.message);
       try {
