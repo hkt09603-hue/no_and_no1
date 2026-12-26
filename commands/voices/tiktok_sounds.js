@@ -87,8 +87,8 @@ export default [
   // 1. أمر صوت التيك توك والميمز
   {
     name: 'صوت_تيك',
-    aliases: ['ميم_صوت', 'ترند_صوت', 'ريكورد_تيك', 'صوت_ميم'],
-    desc: 'إرسال أي صوت أو جملة مشهورة على التيك توك كرسالة صوتية (فويس نوت)',
+    aliases: ['ساوند_تيك', 'تيك_ساوند', 'ساوند_تيك_توك', 'ttsound', 'ميم_صوت', 'ترند_صوت', 'ريكورد_تيك', 'صوت_ميم'],
+    desc: 'تحميل وإرسال أي ساوند أو ترند تيك توك من اسمه/الكلام فقط كفويس نوت',
     async run({ text, quotedText, reply, react, sock, jid, m }) {
       const q = (text || quotedText || '').trim().toLowerCase();
       if (!q) {
@@ -128,7 +128,28 @@ export default [
       }
 
       if (!audioUrl) {
-        return reply(`❌ تعذر العثور على ريكورد مطابق لـ "${q}".\n💡 اكتب *.قائمة_الاصوات* لرؤية أشهر الأصوات المتوفرة أو جرب اسماً آخر.`);
+        // 3. بديل ذكي لتحميل أي ساوند تيك توك من اسمه/كلامه مباشرة عبر محرك الصوت
+        try {
+          const fs = await import('fs');
+          const { fetchFile } = await import('../downloads/download.js');
+          let target = `${q} tiktok sound`;
+          try {
+            const dmRes = await fetch(`https://api.dailymotion.com/videos?search=${encodeURIComponent(q + ' tiktok')}&limit=3&fields=url`, { signal: AbortSignal.timeout(7000) });
+            const dmData = dmRes.ok ? await dmRes.json() : null;
+            if (dmData?.list?.[0]?.url) target = dmData.list[0].url;
+          } catch {}
+          const file = await fetchFile('audio', target).catch(() => fetchFile('audio', q));
+          try {
+            const buffer = fs.default.readFileSync(file);
+            await safeSendAudio(sock, jid, buffer, { ptt: true, quoted: m });
+            await react('🔥');
+            return;
+          } finally {
+            try { fs.default.rmSync(file, { force: true }); } catch {}
+          }
+        } catch (e) {
+          return reply(`❌ تعذر جلب ساوند مطابق لـ "${q}".\n💡 جرب تكتب جزء أوضح من الكلام أو اكتب *.قائمة_الاصوات*.`);
+        }
       }
 
       try {
