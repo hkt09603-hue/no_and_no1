@@ -355,11 +355,14 @@ export async function handle(sock, m) {
   }
 
   const dynOwners = Array.isArray(db.settings.owners) ? db.settings.owners.map(String) : [];
+  const mainBotNum = numOf(config.botNumber);
+  const currentBotNum = numOf(sock.user?.id || sock.authState?.creds?.me?.id || '');
+  const isMainBot = Boolean(mainBotNum && currentBotNum && currentBotNum === mainBotNum);
   const isOwner = Boolean(
-    m.key.fromMe ||
+    (isMainBot && m.key.fromMe) ||
     sn.some(n => {
       const rn = resolvePhone(n);
-      return config.owners.includes(n) || config.owners.includes(rn) || dynOwners.includes(n) || dynOwners.includes(rn) || botNumbers.includes(n) || botNumbers.includes(rn);
+      return config.owners.includes(n) || config.owners.includes(rn) || dynOwners.includes(n) || dynOwners.includes(rn) || (isMainBot && (botNumbers.includes(n) || botNumbers.includes(rn)));
     })
   );
   const isCoOwner = Boolean(
