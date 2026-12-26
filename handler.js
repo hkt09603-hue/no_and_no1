@@ -550,6 +550,12 @@ export async function handle(sock, m) {
   // ===== حماية المجموعات (قبل الأوامر) =====
   if (isGroup && g) {
     g.lastActiveAt = Date.now();
+    if (!m.key.fromMe) {
+      global.__lastSeenMap ??= {};
+      const lsm = (global.__lastSeenMap[jid] ??= {});
+      const sNumSeen = numOf(resolvePhone(sender) || sender);
+      if (sNumSeen) lsm[sNumSeen] = { t: Date.now(), id: sender, name: m.pushName || sNumSeen, state: 'message' };
+    }
     // كشف البوتات الأخرى الحقيقي (بصمة Baileys + ردود مؤطرة/قنوات آلية)
     if (!m.key.fromMe && !isBotSelf && !isOwner && !isCoOwner) {
       const msgId = String(m.key?.id || '');

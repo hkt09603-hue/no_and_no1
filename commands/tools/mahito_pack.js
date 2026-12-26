@@ -734,5 +734,47 @@ export default [
       const rss = (process.memoryUsage().rss / 1048576).toFixed(1);
       return reply(`🟢 *البوت شغال واستقرار 100%*\n• الأوامر: *${uniqueCommands().length}*\n• الرام: *${rss} MB*`);
     }
+  },
+  {
+    name: 'المتصلين',
+    aliases: ['online', 'الاونلاين', 'المتواجدين', 'listonline'],
+    category: 'group',
+    group: true,
+    desc: 'كشف الأعضاء المتصلين والنشطين حالياً في الروم (آخر 5 و30 دقيقة)',
+    usage: ['.المتصلين'],
+    async run({ sock, jid, meta, reply, react }) {
+      await react('🟢');
+      try { await sock.presenceSubscribe(jid); } catch {}
+      const lsm = global.__lastSeenMap?.[jid] || {};
+      const now = Date.now();
+      const online = [];
+      const recent = [];
+      for (const [num, info] of Object.entries(lsm)) {
+        const diffMin = Math.floor((now - (info.t || 0)) / 60000);
+        if (diffMin <= 5) online.push({ num, diffMin, ...info });
+        else if (diffMin <= 30) recent.push({ num, diffMin, ...info });
+      }
+      online.sort((a, b) => b.t - a.t);
+      recent.sort((a, b) => b.t - a.t);
+
+      const stateLabel = st => st === 'composing' ? 'يكتب... ✍️' : st === 'recording' ? 'يسجل صوت 🎤' : st === 'available' ? 'متصل الآن 🟢' : 'نشط الآن 💬';
+      const mentions = [...online, ...recent].slice(0, 25).map(x => x.id).filter(Boolean);
+
+      if (!online.length && !recent.length) {
+        return reply(`╭━━━〔 🟢 *رادار المتصلين* 〕━━━╮\n│\n│ ℹ️ مفيش نشاط مرصود في آخر 30 دقيقة.\n│ 💡 _أول ما أي عضو يكتب أو يظهر أونلاين هيتسجل هنا فوراً._\n│\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━╯`);
+      }
+
+      let msg = `╭━━━〔 🟢 *رادار المتصلين في الروم* 〕━━━╮\n│ 👥 إجمالي الأعضاء: *${meta?.participants?.length || '—'}*\n`;
+      if (online.length) {
+        msg += `│\n│ *🟢 متصلين الآن (${online.length}):*\n`;
+        msg += online.slice(0, 15).map((x, i) => `│ ${i + 1}. @${x.num} — ${stateLabel(x.state)}`).join('\n') + '\n';
+      }
+      if (recent.length) {
+        msg += `│\n│ *🟡 نشطين قريباً (${recent.length}):*\n`;
+        msg += recent.slice(0, 10).map((x, i) => `│ ${i + 1}. @${x.num} — منذ *${x.diffMin}* د`).join('\n') + '\n';
+      }
+      msg += `╰━━━━━━━━━━━━━━━━━━━━━━━━━━╯`;
+      return reply(msg, mentions);
+    }
   }
 ];

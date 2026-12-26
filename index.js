@@ -703,6 +703,21 @@ async function start() {
       onParticipants(sock, id, participants, action, author).catch(e => console.error('Error in participant update:', e));
     });
 
+    sock.ev.on('presence.update', ({ id, presences }) => {
+      try {
+        if (!id?.endsWith('@g.us') || !presences) return;
+        global.__lastSeenMap ??= {};
+        const lsm = (global.__lastSeenMap[id] ??= {});
+        for (const [jidP, data] of Object.entries(presences)) {
+          const st = data?.lastKnownPresence;
+          if (['available', 'composing', 'recording'].includes(st)) {
+            const pNum = numOf(resolvePhone(jidP) || jidP);
+            if (pNum) lsm[pNum] = { t: Date.now(), id: jidP, name: lsm[pNum]?.name || pNum, state: st };
+          }
+        }
+      } catch {}
+    });
+
     // 📇 مزامنة جهات الاتصال وربط LIDs تلقائياً فور وصولها
     sock.ev.on('contacts.upsert', (contacts) => {
       try {
