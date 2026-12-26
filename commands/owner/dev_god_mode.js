@@ -1,6 +1,6 @@
 import { db, save } from '../../lib/db.js';
 import { commands } from '../../lib/loader.js';
-import { getThemeBanner } from '../../lib/theme_engine.js';
+import { getFixedBannerMedia } from '../../lib/theme_engine.js';
 import { numOf, sleep, safeSendAudio } from '../../lib/utils.js';
 import { ask } from '../ai/old_ai.js';
 
@@ -23,16 +23,8 @@ export default [
         db.groups[jid].frozen = true;
         save();
 
-        const banner = getThemeBanner('horror');
-        const freezeNotice = `╭───〔 ❄️ *حالة طوارئ: تم تجميد المجموعة* ❄️ 〕───╮\n│\n` +
-          `│ 🛑 *قرار رسمي صادر من مطور البوت!*\n` +
-          `│ 🔒 تم قفل وتجميد الشات بالكامل الآن.\n` +
-          `│ 🚫 يُمنع إرسال أي رسائل حتى صدور أمر فك التجميد.\n` +
-          `│ ⚖️ سيتم تطبيق العقوبات فوراً على أي محاولة إزعاج.\n│\n` +
-          `╰────────────────────────────╯`;
-
         await sock.sendMessage(jid, {
-          image: { url: banner },
+          image: getFixedBannerMedia(),
           caption: freezeNotice,
         }, { quoted: m });
       } catch (e) {

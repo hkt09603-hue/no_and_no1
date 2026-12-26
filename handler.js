@@ -11,7 +11,7 @@ import { downloadMediaMessage } from './lib/baileys.js';
 import { pushError } from './lib/logs.js';
 import { games } from './lib/state.js';
 import { humanize } from './lib/humanizer.js';
-import { getActiveTheme, getThemeBanner, getThemeReaction, isCardImageEnabled } from './lib/theme_engine.js';
+import { getActiveTheme, getThemeBanner, getFixedBannerMedia, getFixedBannerBuffer, getThemeReaction, isCardImageEnabled } from './lib/theme_engine.js';
 import { sendMainMenuWithSections, sendSectionMenuWithCommands } from './lib/interactive.js';
 import { containsHeavyProfanity } from './lib/profanity_filter.js';
 import { queryCustomAI } from './lib/no_ai_engine.js';
@@ -518,10 +518,24 @@ export async function handle(sock, m) {
       }
     }
 
+    const fixedThumb = getFixedBannerBuffer();
+    const replyContext = {
+      ...channelContext,
+      ...(fixedThumb ? {
+        externalAdReply: {
+          title: config.botName,
+          body: `⚡ ${config.developer}`,
+          mediaType: 1,
+          thumbnail: fixedThumb,
+          renderLargerThumbnail: true,
+          sourceUrl: config.channelLink || 'https://whatsapp.com/channel/0029VbBvRjeHrDZmSEd8sV12'
+        }
+      } : {})
+    };
     const msgPayload = {
       text: textToSend,
       ...(mentions ? { mentions } : {}),
-      contextInfo: channelContext
+      contextInfo: replyContext
     };
     const quoteOpt = (m.key.fromMe && !isGroup) ? {} : { quoted: m };
     return sock.sendMessage(jid, msgPayload, quoteOpt).catch(async e => {
@@ -843,7 +857,7 @@ export async function handle(sock, m) {
       `╰━━〔 ${theme.name} • تطوير: ${config.developer} 〕━━╯`;
     try {
       return await sock.sendMessage(jid, {
-        image: { url: banner },
+        image: getFixedBannerMedia(),
         caption: botText,
       }, { quoted: m });
     } catch {
@@ -932,6 +946,12 @@ export async function handle(sock, m) {
       `╰━━━━━━━━━━━━━━━━━━━━━╯\n` +
       `╭─⟪ 📦 ترسانة ${config.botName} ⟫ ${all.length}\n`;
     const textAll = header + chunks.join('\n') + `\n╰━━━━━━━━━━━━━━━━━━━━━╯`;
+    try {
+      await sock.sendMessage(jid, {
+        image: getFixedBannerMedia(),
+        caption: header.trim()
+      }, { quoted: m });
+    } catch {}
     return await sock.sendMessage(jid, { text: textAll }, { quoted: m });
   }
 
