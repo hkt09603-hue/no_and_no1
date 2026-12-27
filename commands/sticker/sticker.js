@@ -50,16 +50,7 @@ export default [
 
         const finalSticker = addExif(webpBuf);
         await sock.sendMessage(jid, {
-          sticker: finalSticker,
-          contextInfo: {
-            forwardingScore: 999,
-            isForwarded: true,
-            forwardedNewsletterMessageInfo: {
-              newsletterJid: config.newsletterJid || '120363388701824962@newsletter',
-              newsletterName: config.newsletterName || 'no and no',
-              serverMessageId: 1
-            }
-          }
+          sticker: finalSticker
         }, { quoted: m });
         await react('✅');
       } catch (e) {
@@ -84,16 +75,7 @@ export default [
         const pngBuf = await sharp(buf).png().toBuffer();
         await sock.sendMessage(jid, {
           image: pngBuf,
-          caption: '🖼️ *تم استخراج الصورة من الملصق بنجاح!*',
-          contextInfo: {
-            forwardingScore: 999,
-            isForwarded: true,
-            forwardedNewsletterMessageInfo: {
-              newsletterJid: '120363403295932960@newsletter',
-              newsletterName: 'SUPPORT NO & NO BOT ⚡',
-              serverMessageId: 1
-            }
-          }
+          caption: '🖼️ *تم استخراج الصورة من الملصق بنجاح!*'
         }, { quoted: m });
         await react('✅');
       } catch (e) {

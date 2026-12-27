@@ -484,20 +484,12 @@ export async function handle(sock, m) {
   const u = user(sender);
   const g = isGroup ? group(jid) : null;
 
-  const channelContext = {
-    forwardingScore: 999,
-    isForwarded: true,
-    forwardedNewsletterMessageInfo: {
-      newsletterJid: config.newsletterJid || '120363388701824962@newsletter',
-      newsletterName: config.newsletterName || 'no and no',
-      serverMessageId: 1
-    }
-  };
+  const channelContext = {};
 
-  // الرد النظيف السريع مع الحفاظ التام على شريط القناة وزر (عرض القناة) الرسمي في واتساب
+  // الرد النظيف السريع مع الحفاظ على أمان الجروب وتجنب علامات السبام
   const reply = async (t, mentions) => {
     console.log(`📤 [إرسال رد] إلى: ${jid} | المحتوى: ${String(t).slice(0, 40)}...`);
-    await humanize(sock, jid, 'composing', db.settings?.smartThrottle ? 500 : 100, db.settings?.smartThrottle ? 1000 : 300);
+    await humanize(sock, jid, 'composing', db.settings?.smartThrottle ? 600 : 250, db.settings?.smartThrottle ? 1200 : 600);
 
     let textToSend = typeof t === 'string' ? t : String(t ?? '');
     // إخفاء رقم المطور تماماً من أي رد واستبداله باليوزر @no_and_no
@@ -1139,6 +1131,18 @@ export async function handle(sock, m) {
     extra: '✨',
     owner: '👑',
   };
+
+  // حماية ضد سبام المنشن الجماعي في الروم (يمنع تعليق الجروب من واتساب)
+  const MASS_TAG_CMDS = new Set(['تاج', 'تاج_مخفي', 'مخفي', 'منشن', 'منشن3', 'منشن_الكل', 'استدعاء', 'تاغ']);
+  if (isGroup && MASS_TAG_CMDS.has(cmd.name)) {
+    global.__massTagCooldown ??= new Map();
+    const lastTag = global.__massTagCooldown.get(jid) || 0;
+    const waitSec = Math.ceil((45000 - (Date.now() - lastTag)) / 1000);
+    if (waitSec > 0) {
+      return reply(`🛡️ *حماية الروم:* استنى *${waitSec}* ثانية قبل استخدام المنشن الجماعي تاني عشان الروم ميتعلّقش من واتساب.`);
+    }
+    global.__massTagCooldown.set(jid, Date.now());
+  }
 
   // حماية ضد سبام الأوامر في المجموعات الكبيرة (1.5 ثانية كول داون لحماية الرقم من التقييد)
   if (!isOwner && !isCoOwner && !isAssistant) {

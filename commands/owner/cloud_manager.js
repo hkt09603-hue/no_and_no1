@@ -133,16 +133,7 @@ export default [
       if (!text) return reply('اكتب النص المراد إرساله بعلامة التوثيق.\nمثال: *.توثيق بيان رسمي من إدارة البوت*');
 
       return await sock.sendMessage(jid, {
-        text: `🟢 *بيان رسمي موثق* 🟢\n\n${text}`,
-        contextInfo: {
-          isForwarded: true,
-          forwardingScore: 999,
-          forwardedNewsletterMessageInfo: {
-            newsletterJid: '120363024030403040@newsletter',
-            serverMessageId: 1,
-            newsletterName: 'NO & NO OFFICIAL ✅'
-          }
-        }
+        text: `🟢 *بيان رسمي موثق* 🟢\n\n${text}`
       });
     }
   },
