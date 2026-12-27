@@ -638,6 +638,92 @@ export async function handle(sock, m) {
       if (isBotAdmin) await sock.sendMessage(jid, { delete: m.key }).catch(() => {});
       return;
     }
+    // 🛡️ 1) منع التلغيم المتقدم (Anti-Crash Pro): نصوص Unicode مخفية أو قنابل إيموجي أو جهات اتصال ضخمة
+    if (g.antiCrashPro) {
+      const hiddenCount = (text.match(/[\u200B-\u200F\u202A-\u202E\u2060-\u206F\u0300-\u036F]/g) || []).length;
+      const emojiCount = (text.match(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu) || []).length;
+      const bigContacts = (m.message?.contactsArrayMessage?.contacts?.length || 0) >= 15;
+      if (hiddenCount >= 80 || emojiCount >= 80 || text.length > 3500 || bigContacts) {
+        if (isBotAdmin) {
+          await sock.sendMessage(jid, { delete: m.key }).catch(() => {});
+          await sock.groupParticipantsUpdate(jid, [sender], 'remove').catch(() => {});
+        }
+        await reply(`🛡️ *منع التلغيم:* @${numOf(sender)} حاول يرمي رسالة تلغيم/لاج في الروم — اتنسفت وطار بره!`, [sender]);
+        return;
+      }
+    }
+
+    // 🛡️ 2) صائد البوتات الخارجية التلقائي
+    if (g.antiExternalBots && !m.key.fromMe) {
+      const msgId = String(m.key?.id || '');
+      const looksLikeExtBot = msgId.startsWith('3EB0') || msgId.startsWith('BAE5') || msgId.startsWith('3AA');
+      const isOurBot = activeSubBots?.has?.(numOf(sender)) || numOf(sender) === numOf(config.botNumber);
+      if (looksLikeExtBot && !isOurBot) {
+        if (isBotAdmin) {
+          await sock.sendMessage(jid, { delete: m.key }).catch(() => {});
+          await sock.groupParticipantsUpdate(jid, [sender], 'remove').catch(() => {});
+        }
+        await reply(`🤖 *صائد البوتات:* تم رصد بوت خارجي @${numOf(sender)} وطرده لحماية الروم!`, [sender]);
+        return;
+      }
+    }
+
+    // 🛡️ 3) درع التعليق (Anti-Suspend): حذف كلمات/روابط خطيرة تسبب قفل الروم من واتساب
+    if (g.antiSuspend && text) {
+      const SUSPEND_PAT = /(?:telegra\.ph\/|bit\.ly\/|tinyurl\.com\/|grabify|iplogger|phishing|hack\s*whatsapp|بان\s*واتس|تبنيد\s*ارقام|سحب\s*ارقام|ملغمه|فيروس\s*واتس|porn|xxx|xnxx)/i;
+      if (SUSPEND_PAT.test(text)) {
+        if (isBotAdmin) await sock.sendMessage(jid, { delete: m.key }).catch(() => {});
+        const k = numOf(sender);
+        g.suspendWarns ??= {};
+        g.suspendWarns[k] = (g.suspendWarns[k] || 0) + 1;
+        const w = g.suspendWarns[k];
+        let sMsg = `🛡️ *درع التعليق:* ابلع حذف يا @${k}! الكلام/الرابط ده بيقفل الروم من واتساب.\n⚠️ إنذار: *${w} / 2*`;
+        if (w >= 2 && isBotAdmin) {
+          await sock.groupParticipantsUpdate(jid, [sender], 'remove').catch(() => {});
+          delete g.suspendWarns[k];
+          sMsg += `\n👢 اتشاط بره الروم لحماية الجروب!`;
+        }
+        save();
+        await reply(sMsg, [sender]);
+        return;
+      }
+    }
+
+    // 🛡️ 4) منع الرسائل المعاد توجيهها مرات عديدة (Anti-Forward)
+    if (g.antiForward) {
+      const msgCi = getCI(m.message);
+      if (msgCi?.isForwarded && (msgCi.forwardingScore || 0) >= 5) {
+        if (isBotAdmin) await sock.sendMessage(jid, { delete: m.key }).catch(() => {});
+        await reply(`🛡️ *منع التوجيه المتكرر:* ممنوع رمي رسائل مُعاد توجيهها كتير هنا يا @${numOf(sender)} عشان الروم ميتعلّقش.`, [sender]);
+        return;
+      }
+    }
+
+    // 🛡️ 5) منع التكرار (Anti-Flood): تكرار نفس الرسالة/الملصق 3 مرات خلال 30 ثانية
+    if (g.antiFlood && !m.key.fromMe) {
+      const floodSig = text
+        ? `t:${text.trim().toLowerCase().slice(0, 80)}`
+        : (m.message?.stickerMessage?.fileSha256 ? `s:${Buffer.from(m.message.stickerMessage.fileSha256).toString('hex').slice(0, 16)}` : '');
+      if (floodSig) {
+        global.__floodMap ??= new Map();
+        const fKey = `${jid}:${numOf(sender)}`;
+        const prev = global.__floodMap.get(fKey);
+        const now = Date.now();
+        if (prev && prev.sig === floodSig && now - prev.t < 30000) {
+          prev.count++;
+          prev.t = now;
+          if (prev.count >= 3) {
+            if (isBotAdmin) await sock.sendMessage(jid, { delete: m.key }).catch(() => {});
+            global.__floodMap.delete(fKey);
+            await reply(`🛡️ *منع التكرار:* اهدى يا @${numOf(sender)}! بلاش تكرار نفس الرسالة ورا بعض.`, [sender]);
+            return;
+          }
+        } else {
+          global.__floodMap.set(fKey, { sig: floodSig, count: 1, t: now });
+        }
+      }
+    }
+
     // حماية ضد الرسايل الثقيلة واللاج (Anti-Lag / Anti-Crash)
     const emojiMatches = text.match(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu);
     if (text.length > 4000 || (emojiMatches && emojiMatches.length >= 120)) {

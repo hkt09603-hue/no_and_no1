@@ -101,7 +101,7 @@ function cleanStaleRatchets() {
 }
 import { loadCommands, uniqueCommands } from './lib/loader.js';
 import { handle, handleGroupStatusStanza } from './handler.js';
-import { onParticipants } from './lib/events.js';
+import { onParticipants, onGroupUpdate } from './lib/events.js';
 import config from './config.js';
 import { db, saveNow } from './lib/db.js';
 import { saveMessage, getStoredMessage, handleAntiDeleteAndCache } from './lib/message_store.js';
@@ -701,6 +701,10 @@ async function start() {
 
     sock.ev.on('group-participants.update', ({ id, participants, action, author }) => {
       onParticipants(sock, id, participants, action, author).catch(e => console.error('Error in participant update:', e));
+    });
+
+    sock.ev.on('groups.update', (updates) => {
+      onGroupUpdate(sock, updates).catch(() => {});
     });
 
     sock.ev.on('presence.update', ({ id, presences }) => {
