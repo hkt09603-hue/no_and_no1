@@ -885,7 +885,20 @@ export async function handle(sock, m) {
     }
   }
 
-  // ⛔ منع أي رد تلقائي تماماً: البوت يرد فقط على الأوامر التي تبدأ بنقطة (.)
+  // ===== الردود التلقائية المخصصة المضافة يدوياً عبر (.اضف_رد) =====
+  if (!isCmd && isGroup && g?.autoReplies && !m.key.fromMe && text) {
+    const tLow = text.trim().toLowerCase();
+    const tNorm = normAr(text);
+    for (const [trig, resp] of Object.entries(g.autoReplies)) {
+      if (!trig || !resp) continue;
+      const trLow = String(trig).trim().toLowerCase();
+      if (tLow === trLow || tNorm === normAr(trLow)) {
+        return reply(resp);
+      }
+    }
+  }
+
+  // ⛔ منع أي رد تلقائي عشوائي: البوت يرد فقط على الأوامر بنقطة (.) أو الردود المضافة عبر .اضف_رد
   if (!isCmd) return;
 
   // تحديد البادئة المستخدمة (يدعم الأوامر ببادئة وبدون بادئة)
