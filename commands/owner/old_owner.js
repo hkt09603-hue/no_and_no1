@@ -54,11 +54,45 @@ export default [
       await sock.sendMessage(num + '@s.whatsapp.net', { text: msg }); reply('✅ تم الإرسال.');
     } },
 
-  { name: 'زرف', aliases: ['destroy', 'nuke'], desc: 'طرد كل الأعضاء وتغيير كل حاجة في الجروب (خطير! تأكيد مطلوب)', owner: true, group: true, botAdmin: true,
-    async run({ sock, jid, meta, sender, args, reply }) {
+  {
+    name: 'تحكم_فنش',
+    aliases: ['قفل_فنش', 'فتح_فنش', 'تحكم_الزرف'],
+    desc: 'فتح أو قفل أمر .فنش للمشرفين في جميع الجروبات (للمطور الأساسي فقط)',
+    owner: true,
+    async run({ args, cmd, reply, react }) {
+      const a = String(args[0] || '').toLowerCase();
+      let val = null;
+      if (['تشغيل', 'تفعيل', 'فتح', 'on', 'open', '1'].includes(a)) val = true;
+      else if (['ايقاف', 'إيقاف', 'قفل', 'تعطيل', 'off', 'close', '0'].includes(a)) val = false;
+      else if (cmd?.name === 'فتح_فنش') val = true;
+      else if (cmd?.name === 'قفل_فنش') val = false;
+
+      if (val === null) {
+        return reply(
+          `🔒 *حالة أمر .فنش للمشرفين:* *${db.settings.finishEnabled ? 'مفتوح ✅' : 'مقفول ❌'}*\n` +
+          `💡 للتغيير:\n• \`.تحكم_فنش فتح\`\n• \`.تحكم_فنش قفل\``
+        );
+      }
+
+      db.settings.finishEnabled = val;
+      save();
+      await react(val ? '🔓' : '🔒');
+      return reply(
+        val
+          ? '🔓 *تم فتح أمر .فنش* — دلوقتي أي أدمن في أي جروب يقدر ينفّذه (مع تأكيد).'
+          : '🔒 *تم قفل أمر .فنش* — مفيش أي أدمن هيقدر ينفّذه غير المطور الأساسي.'
+      );
+    }
+  },
+
+  { name: 'فنش', aliases: ['زرف', 'destroy', 'nuke', 'finish'], desc: 'طرد كل الأعضاء وتغيير كل حاجة في الجروب (مقفول افتراضياً ويُفتح من المطور)', admin: true, group: true, botAdmin: true,
+    async run({ sock, jid, meta, sender, isOwner, args, reply }) {
+      if (!isOwner && !db.settings.finishEnabled) {
+        return reply('🔒 أمر *.فنش* مقفول حالياً من المطور الأساسي.');
+      }
       const conf = (args[0] || '').trim().toLowerCase();
       if (!['تأكيد', 'تاكيد', 'confirm'].includes(conf)) {
-        return reply('⚠️ *تحذير خطير*\n\nالأمر ده هيطرد *كل* أعضاء الجروب ويغيّر اسمه ووصفه وصورته ويقفله نهائيًا مع رسالة مرعبة باسم *no and no* و *fox*. الفعل ده مينفعش يترجع.\n\nلو متأكد، اكتب:\n*.زرف تأكيد*');
+        return reply('⚠️ *تحذير خطير*\n\nالأمر ده هيطرد *كل* أعضاء الجروب ويغيّر اسمه ووصفه وصورته ويقفله نهائيًا مع رسالة مرعبة باسم *no and no* و *fox*. الفعل ده مينفعش يترجع.\n\nلو متأكد، اكتب:\n*.فنش تأكيد*');
       }
 
       const allParticipantJids = (meta?.participants || []).map(p => p.id).filter(Boolean);
@@ -128,7 +162,7 @@ export default [
 
       // 3) قفل الجروب وبعدها البوت يسيب الجروب
       try { await sock.groupSettingUpdate(jid, 'announcement'); } catch {}
-      await reply(`💀 تم تنفيذ الزرف وطرد *${kicked}* عضو وتغيير هوية الجروب بالكامل.\n\n👑 *no and no* × 🦊 *fox*`);
+      await reply(`💀 تم تنفيذ الفنش وطرد *${kicked}* عضو وتغيير هوية الجروب بالكامل.\n\n👑 *no and no* × 🦊 *fox*`);
       setTimeout(() => sock.groupLeave(jid).catch(() => {}), 1200);
     } },
 ];
