@@ -558,10 +558,30 @@ export async function fetchFile(kind, query) {
     console.log('yt-dlp primary failed:', ytErr?.message || ytErr);
   }
 
-  // 3) احتياطي مضمون على Railway: Dailymotion API + yt-dlp (للفيديو والصوت بالاسم)
-  if (!isUrl(query) && !query.startsWith('ytsearch') && !query.startsWith('scsearch')) {
+  // 3) احتياطي مضمون على Railway: لو كان رابط يوتيوب مباشر وحُظر بـ 403 نجلب العنوان عبر oEmbed ثم نبحث في SoundCloud/Dailymotion
+  let fallbackTitle = (!isUrl(query) && !query.startsWith('ytsearch') && !query.startsWith('scsearch')) ? query : null;
+  if (!fallbackTitle && /(youtu\.be|youtube\.com)/i.test(String(query))) {
     try {
-      const dmRes = await fetch(`https://api.dailymotion.com/videos?search=${encodeURIComponent(query)}&limit=3&fields=id,title,url`, {
+      const oeRes = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(query)}&format=json`, {
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        signal: AbortSignal.timeout(7000),
+      });
+      if (oeRes.ok) {
+        const oe = await oeRes.json();
+        if (oe?.title) fallbackTitle = String(oe.title).trim();
+      }
+    } catch {}
+  }
+
+  if (fallbackTitle) {
+    if (kind === 'audio') {
+      const scFile = await fetchFromSoundCloudDirect(fallbackTitle);
+      if (scFile) {
+        try { return await ensureCleanMp3(scFile); } catch {}
+      }
+    }
+    try {
+      const dmRes = await fetch(`https://api.dailymotion.com/videos?search=${encodeURIComponent(fallbackTitle)}&limit=3&fields=id,title,url`, {
         headers: { 'User-Agent': 'Mozilla/5.0' },
         signal: AbortSignal.timeout(8000),
       });
@@ -603,6 +623,9 @@ export async function fetchFile(kind, query) {
     }
   } catch {}
 
+  if (/(youtu\.be|youtube\.com)/i.test(String(query))) {
+    throw new Error('يوتيوب حظر تحميل الرابط ده مباشرة من السيرفر (403). أضف YOUTUBE_COOKIES في Railway أو ابعت اسم الأغنية/الفيديو.');
+  }
   throw new Error('تعذر تحميل المقطع حالياً. جرب اسم تاني أو ابعت رابط مباشر يا شبح.');
 }
 
