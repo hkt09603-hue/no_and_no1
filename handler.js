@@ -410,6 +410,14 @@ export async function handle(sock, m) {
     console.log(`🔒 تم تجاهل أمر من ${sender} لأن البوت في الوضع الخاص.`);
     return;
   }
+  // 🛡️ وضع الأمان: منع ردود الخاص على الغرباء لحماية أرقام البوتات من الحظر
+  if (!isGroup && !isOwner && !isCoOwner && !isAssistant && db.settings.safeMode) {
+    return;
+  }
+  // 🔇 قفل البوت مؤقتاً داخل الروم للأعضاء العاديين
+  if (isGroup && !isAdmin && !isOwner && !isCoOwner && (db.groups?.[jid]?.botMutedUntil || 0) > Date.now() && isCmd) {
+    return;
+  }
 
   // 🎯 وضع الرد الخاص بكل رقم منصَّب + نظام الأسطول والاشتراكات والكوتا والشبح
   const myBotNum = numOf(sock.user?.id || sock.authState?.creds?.me?.id || '');
@@ -615,7 +623,65 @@ export async function handle(sock, m) {
       }
     }
   }
-  if (isGroup && !isAdmin && !isOwner) {
+  const isWhitelistedMember = Boolean(isGroup && Array.isArray(g?.whitelist) && g.whitelist.includes(numOf(resolvePhone(sender) || sender)));
+  if (isGroup && !isAdmin && !isOwner && !isWhitelistedMember) {
+    // 🚪 بوابة الدخول: التحقق من الأعضاء الجدد قبل السماح لهم بالكتابة
+    if (g.entryGate && Array.isArray(g.pendingGate) && g.pendingGate.length) {
+      const gateNum = numOf(resolvePhone(sender) || sender);
+      if (g.pendingGate.includes(gateNum)) {
+        const expected = normAr(g.entryWord || 'موافق');
+        if (text && normAr(text).includes(expected)) {
+          g.pendingGate = g.pendingGate.filter(x => x !== gateNum);
+          save();
+          await reply(`✅ تمام يا @${gateNum}، تم توثيق دخولك للروم — نوّرت!`, [sender]);
+          return;
+        }
+        if (isBotAdmin) await sock.sendMessage(jid, { delete: m.key }).catch(() => {});
+        return;
+      }
+    }
+
+    // ⏱️ حد الرسائل في الدقيقة لكل عضو عادي
+    if (g.msgLimitPerMin > 0 && !m.key.fromMe) {
+      global.__msgRateMap ??= new Map();
+      const rKey = `${jid}:${numOf(resolvePhone(sender) || sender)}`;
+      const nowMs = Date.now();
+      const arr = (global.__msgRateMap.get(rKey) || []).filter(t => nowMs - t < 60000);
+      arr.push(nowMs);
+      global.__msgRateMap.set(rKey, arr);
+      if (arr.length > g.msgLimitPerMin) {
+        if (isBotAdmin) await sock.sendMessage(jid, { delete: m.key }).catch(() => {});
+        if (arr.length === g.msgLimitPerMin + 1) {
+          await reply(`⏱️ *حد الرسائل:* اهدى شوية يا @${numOf(sender)}، أقصى حد *${g.msgLimitPerMin}* رسالة في الدقيقة.`, [sender]);
+        }
+        return;
+      }
+    }
+
+    // 🛡️ صد الهجوم المنسق: إذا أرسل 3 حسابات مختلفة روابط/سبام خلال 15 ثانية
+    if (g.antiAttack && text && /(https?:\/\/|chat\.whatsapp\.com|wa\.me\/|t\.me\/)/i.test(text)) {
+      global.__attackMap ??= new Map();
+      const nowA = Date.now();
+      const aNum = numOf(resolvePhone(sender) || sender);
+      const hits = (global.__attackMap.get(jid) || []).filter(h => nowA - h.t < 15000);
+      if (!hits.some(h => h.num === aNum)) hits.push({ num: aNum, id: sender, t: nowA });
+      global.__attackMap.set(jid, hits);
+      if (hits.length >= 3) {
+        global.__attackMap.delete(jid);
+        if (isBotAdmin) {
+          await sock.groupSettingUpdate(jid, 'announcement').catch(() => {});
+          await sock.sendMessage(jid, { delete: m.key }).catch(() => {});
+          const attIds = hits.map(h => h.id);
+          await sock.groupParticipantsUpdate(jid, attIds, 'remove').catch(() => {});
+          g.kickLog ??= [];
+          for (const h of hits) g.kickLog.unshift({ num: h.num, by: 'صد_الهجوم', reason: 'هجوم روابط منسق', t: nowA });
+          if (g.kickLog.length > 40) g.kickLog.length = 40;
+          save();
+        }
+        await reply(`🚨 *صد الهجوم:* رصدنا *${hits.length}* حسابات بترمي روابط في نفس الوقت — الروم اتقفل والمهاجمين طاروا بره!`);
+        return;
+      }
+    }
     if (g.antiContacts && (m.message?.contactMessage || m.message?.contactsArrayMessage)) {
       if (isBotAdmin) await sock.sendMessage(jid, { delete: m.key }).catch(() => {});
       const k = numOf(sender);
