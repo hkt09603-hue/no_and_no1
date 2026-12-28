@@ -997,7 +997,7 @@ export async function handle(sock, m) {
   if (text.startsWith('.') && ['.بوت', '.bot', '.نو_اند_نو'].includes(normText)) {
     const theme = getActiveTheme();
     const banner = getThemeBanner();
-    const totalCmds = uniqueCommands().length;
+    const totalCmds = uniqueCommands().filter(c => !c.owner && c.section !== 'owner').length;
     const botText =
       `╭━━〔 ⚡ *${config.botName} • صاحي وشغال* ⚡ 〕━━╮\n│\n` +
       `│ 👑 *على وضعك يا ${m.pushName || 'زعيم'}!*\n` +
@@ -1102,7 +1102,7 @@ export async function handle(sock, m) {
 
   // 2.5 عرض كل الأوامر النصية دفعة واحدة (.كل_الاوامر / .اوامر_نص)
   if (['كل_الاوامر', 'اوامر_نص', 'allcmds'].includes(normName)) {
-    const all = uniqueCommands();
+    const all = uniqueCommands().filter(c => !c.owner && c.section !== 'owner');
     const names = all.map(c => `.${c.name}`);
     const chunks = [];
     for (let i = 0; i < names.length; i += 3) chunks.push('│ ' + names.slice(i, i + 3).join(' • '));
