@@ -46,21 +46,11 @@ export function ytdlp(args, timeout = 300000) {
   if (cookieFile) {
     baseArgs.push('--cookies', cookieFile);
   }
-  // المحاولة الأولى بالإعداد الافتراضي الحديث (visionos/m3u8) لأنه يعمل مباشرة على Railway بدون كوكيز
   const finalArgs = [...baseArgs, ...args];
   return new Promise((res, rej) => {
     execFile(BIN(), finalArgs, { timeout, maxBuffer: 50 * 1024 * 1024, windowsHide: true }, (err, out, errout) => {
       if (!err) return res(out);
       if (err.code === 'ENOENT') return rej(new Error('أداة yt-dlp غير مثبتة في النظام.'));
-      // محاولة ثانية بعملاء احتياطيين في حال رفض الافتراضي
-      if (!cookieFile) {
-        execFile(BIN(), [...baseArgs, '--extractor-args', 'youtube:player_client=android,ios,web_safari', ...args], { timeout, maxBuffer: 50 * 1024 * 1024, windowsHide: true }, (err2, out2, errout2) => {
-          if (!err2) return res(out2);
-          const msg = String(errout2 || err2.message).split('\n').filter(Boolean).slice(-1)[0]?.slice(0, 300) || err2.message;
-          rej(new Error(msg));
-        });
-        return;
-      }
       const msg = String(errout || err.message).split('\n').filter(Boolean).slice(-1)[0]?.slice(0, 300) || err.message;
       rej(new Error(msg));
     });
@@ -550,7 +540,15 @@ export async function fetchFile(kind, query) {
     return kind === 'audio' ? await ensureCleanMp3(out) : out;
   };
 
-  // 1) المحرك الأساسي الأسرع والأضمن: yt-dlp مباشرة (يدعم يوتيوب الحديث + دمج الفيديو والصوت)
+  // 1) للصوت بالاسم: SoundCloud الكامل أولاً (أسرع وأضمن على السيرفر بدون حظر يوتيوب 403)
+  if (kind === 'audio' && !isUrl(query) && !query.startsWith('ytsearch') && !query.startsWith('scsearch')) {
+    const scFile = await fetchFromSoundCloudDirect(query);
+    if (scFile) {
+      try { return await ensureCleanMp3(scFile); } catch {}
+    }
+  }
+
+  // 2) yt-dlp مباشرة (لروابط السوشيال، ويوتيوب عند وجود كوكيز)
   try {
     const directTarget = isUrl(query) || query.startsWith('ytsearch') || query.startsWith('scsearch')
       ? query
@@ -560,11 +558,22 @@ export async function fetchFile(kind, query) {
     console.log('yt-dlp primary failed:', ytErr?.message || ytErr);
   }
 
-  // 2) احتياطي للصوت: SoundCloud الكامل (بدون مقاطع 30 ثانية)
-  if (kind === 'audio' && !isUrl(query) && !query.startsWith('ytsearch') && !query.startsWith('scsearch')) {
-    const scFile = await fetchFromSoundCloudDirect(query);
-    if (scFile) {
-      try { return await ensureCleanMp3(scFile); } catch {}
+  // 3) احتياطي مضمون على Railway: Dailymotion API + yt-dlp (للفيديو والصوت بالاسم)
+  if (!isUrl(query) && !query.startsWith('ytsearch') && !query.startsWith('scsearch')) {
+    try {
+      const dmRes = await fetch(`https://api.dailymotion.com/videos?search=${encodeURIComponent(query)}&limit=3&fields=id,title,url`, {
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (dmRes.ok) {
+        const dmData = await dmRes.json();
+        const dmUrl = dmData?.list?.[0]?.url;
+        if (dmUrl) {
+          return await runYtdlpDownload(dmUrl);
+        }
+      }
+    } catch (dmErr) {
+      console.log('Dailymotion fallback failed:', dmErr?.message || dmErr);
     }
   }
 

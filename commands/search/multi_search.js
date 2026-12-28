@@ -140,6 +140,29 @@ async function searchWebBing(q) {
   }
 }
 
+async function searchFacebook(q) {
+  try {
+    const res = await fetch(`https://www.bing.com/search?q=${encodeURIComponent('site:facebook.com ' + q)}&count=5`, {
+      headers: { 'User-Agent': UA, 'Accept-Language': 'ar,en;q=0.9' },
+      signal: AbortSignal.timeout(7000),
+    });
+    if (!res.ok) return [];
+    const html = await res.text();
+    const out = [];
+    const matches = [...html.matchAll(/<li class="b_algo"[\s\S]*?<a[^>]+href="(https?:\/\/[^"]*facebook\.com[^"]*)"[^>]*>([\s\S]*?)<\/a>/gi)];
+    for (const m of matches) {
+      const url = m[1].replace(/&amp;/g, '&');
+      const title = m[2].replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"').trim();
+      if (!title || !url) continue;
+      out.push({ platform: '📘 Facebook', title: title.slice(0, 70), url });
+      if (out.length >= 2) break;
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 export default [
   {
     name: 'بحث_شامل',
@@ -159,6 +182,7 @@ export default [
 
       await react('🔎');
       const batches = await Promise.allSettled([
+        searchFacebook(q),
         searchYouTube(q),
         searchWebBing(q),
         searchWikiAr(q),
