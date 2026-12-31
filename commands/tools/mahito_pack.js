@@ -285,13 +285,14 @@ export default [
     category: 'ai',
     desc: 'محادثة ذكاء اصطناعي متخصصة حسب النمط (كلود تحليلي / ديب سيك برمجة / ai3 سريع)',
     usage: ['.كلود اشرح النسبية', '.deepseek اكتب كود بايثون'],
-    async run({ sender, text, cmd, reply, react }) {
-      if (!text) return reply(`🤖 اكتب سؤالك بعد \`.${cmd.name}\`!`);
+    async run({ sender, text, cmd, usedCmd, reply, react }) {
+      const typed = String(usedCmd || cmd.name || 'كلود').toLowerCase();
+      if (!text) return reply(`🤖 اكتب سؤالك بعد \`.${typed}\`!`);
       await react('🧠');
-      const persona = cmd.name === 'deepseek' ? '2' : (cmd.name === 'كلود' ? '3' : '1');
-      const res = await queryCustomAI(`${cmd.name}_${sender}`, text, persona);
+      const persona = typed === 'deepseek' ? '2' : (typed === 'كلود' ? '3' : '1');
+      const res = await queryCustomAI(`${typed}_${sender}`, text, persona);
       const out = typeof res === 'string' ? res : (res?.text || 'تعذر الرد.');
-      return reply(`╭━━━〔 🧠 *${cmd.name.toUpperCase()}* 〕━━━╮\n│\n${out}\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━╯`);
+      return reply(`╭━━━〔 🧠 *${typed.toUpperCase()}* 〕━━━╮\n│\n${out}\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━╯`);
     }
   },
   {
@@ -634,16 +635,17 @@ export default [
     admin: true,
     desc: 'فحص حقيقي لتفاعل الروم والريتش والأزرار والتفاعلات',
     usage: ['.فحص_ازرار', '.فحص_تفاعل', '.فحص-ريتش'],
-    async run({ g, meta, cmd, reply, react }) {
+    async run({ g, meta, cmd, usedCmd, reply, react }) {
+      const typed = String(usedCmd || cmd.name || 'فحص_ازرار');
       await react('⚡');
-      if (cmd.name === 'فحص-ريتش' || cmd.name === 'فحص_تفاعل') {
+      if (typed === 'فحص-ريتش' || typed === 'فحص_تفاعل') {
         const stats = Object.entries(g?.dailyStats || {});
         const total = stats.reduce((s, [, n]) => s + Number(n || 0), 0);
         const members = meta?.participants?.length || 1;
         const reach = Math.min(100, Math.round((stats.length / members) * 100));
         return reply(`📊 *فحص الريتش والتفاعل الحقيقي:*\n• الأعضاء: *${members}*\n• المتفاعلين: *${stats.length}* (${reach}%)\n• إجمالي الرسائل المسجلة: *${total}*`);
       }
-      return reply(`✅ *فحص ${cmd.name} نجح!*\n⚡ البوت شغال، التفاعل وصل (⚡)، وقناة الإعلان مربوطة بنجاح.`);
+      return reply(`✅ *فحص ${typed} نجح!*\n⚡ البوت شغال، التفاعل وصل (⚡)، وقناة الإعلان مربوطة بنجاح.`);
     }
   },
   {
