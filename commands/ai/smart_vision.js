@@ -2,80 +2,48 @@
 // 📄 مود الفحص الذكي وحل الامتحانات وتلخيص الملفات (Smart Vision)
 // ══════════════════════════════════════════════════════════════
 
-import config from '../../config.js';
+import { queryMultimodalAI } from '../../lib/no_ai_engine.js';
 
-async function solveWithAI(question, imageBase64 = null) {
-  const systemPrompt = 'أنت أستاذ ومعلم ذكي وخبير في كافة المواد (رياضيات، علوم، لغات، برمجة، فيزياء). قم بحل السؤال أو ورقة الامتحان بدقة متناهية مع شرح خطوات الحل بالتفصيل وباللغة العربية المبسطة والواضحة.';
-
-  try {
-    if (config.ai?.key) {
-      const messages = [{ role: 'system', content: systemPrompt }];
-      if (imageBase64) {
-        messages.push({
-          role: 'user',
-          content: [
-            { type: 'text', text: question || 'قم بحل المسألة أو الأسئلة الموجودة في هذه الصورة بالتفصيل مع الخطوات.' },
-            { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${imageBase64}` } }
-          ]
-        });
-      } else {
-        messages.push({ role: 'user', content: question });
-      }
-
-      const res = await fetch(config.ai.url, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${config.ai.key}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          model: 'llama-3.2-11b-vision-preview' || config.ai.model,
-          messages,
-          max_tokens: 1000
-        })
-      });
-      const data = await res.json();
-      const txt = data.choices?.[0]?.message?.content;
-      if (txt) return txt;
-    }
-  } catch {}
-
-  // بديل نصي مجاني
-  try {
-    const enc = encodeURIComponent(`${systemPrompt}\n\nالسؤال: ${question}`);
-    const res = await fetch(`https://text.pollinations.ai/${enc}`);
-    if (res.ok) {
-      const txt = await res.text();
-      if (txt) return txt;
-    }
-  } catch {}
-
-  return 'عذراً، لم أتمكن من استخراج الحل في الوقت الحالي، يرجى إعادة المحاولة.';
-}
+const SOLVE_SYSTEM = 'أنت أستاذ ومعلم ذكي وخبير في كافة المواد (رياضيات، علوم، لغات، برمجة، فيزياء، كيمياء). قم بحل السؤال أو ورقة الامتحان أو المسألة الموجودة في النص أو الصورة أو الفيديو أو الفويس أو الملف بدقة متناهية مع شرح خطوات الحل بالتفصيل وباللغة العربية المبسطة والواضحة.';
 
 export default [
   {
     name: 'حل',
     aliases: ['امتحان', 'واجب', 'حل_امتحان', 'solve', 'مسألة'],
-    desc: 'حل ورقة امتحان، مسألة رياضيات، أو كود برمجي بالتفصيل والخطوات',
-    async run({ sock, jid, m, getMedia, quotedText, restText, reply }) {
+    desc: 'حل ورقة امتحان، مسألة رياضيات، فيديو، فويس، ملف PDF أو كود برمجي بالتفصيل والخطوات',
+    async run({ sock, jid, m, getMedia, quotedText, text, restText, sender, reply }) {
       await sock.sendMessage(jid, { react: { text: '🧠', key: m.key } }).catch(() => {});
 
-      const media = await getMedia(['imageMessage']);
-      let imageBase64 = null;
-      if (media && media.buffer) {
-        imageBase64 = media.buffer.toString('base64');
+      let media = null;
+      try {
+        media = await getMedia(['imageMessage', 'videoMessage', 'audioMessage', 'documentMessage', 'stickerMessage']);
+      } catch (e) {
+        return reply(`❌ تعذر تحميل المرفق: ${e.message}`);
       }
 
-      const question = restText || quotedText || '';
-      if (!imageBase64 && !question) {
-        return reply('📝 *المساعد الذكي لحل الامتحانات والواجبات*\n\n▫️ صور ورقة الامتحان أو المسألة وابعتها أو رد عليها بأمر: *.حل*\n▫️ أو اكتب المسألة مباشرة: *.حل اوجد ناتج تكامل 2x بالنسبة لـ x*');
+      const question = (text || restText || quotedText || '').trim();
+      if (!media && !question) {
+        return reply(
+          '📝 *المساعد الذكي لحل الامتحانات والواجبات*\n\n' +
+          '▫️ ابعت أو رد على *صورة / فيديو / فويس / ملف (PDF أو نص/كود)* واكتب: *.حل*\n' +
+          '▫️ أو اكتب المسألة مباشرة: *.حل اوجد ناتج تكامل 2x بالنسبة لـ x*'
+        );
       }
 
-      await reply('⏳ جاري فحص المسألة وتوليد الحل النموذجي والخطوات...');
-      const solution = await solveWithAI(question, imageBase64);
+      const prompt = question || 'قم بحل المسألة أو الأسئلة الموجودة في هذا المرفق بالتفصيل مع خطوات الحل والإجابة النهائية.';
+      const res = await queryMultimodalAI(sender || jid, prompt, media, {
+        systemOverride: SOLVE_SYSTEM,
+        historyOverride: [],
+        saveHistory: false
+      });
 
-      const header = `╭━━━〔 🎓 *الحل النموذجي والشرح* 〕━━━╮\n│\n`;
+      if (res?.error) {
+        return reply(res.error);
+      }
+
+      const solution = res?.text || 'عذراً، لم أتمكن من استخراج الحل في الوقت الحالي، يرجى إعادة المحاولة.';
+      const tag = res?.mediaLabel ? ` (${res.mediaLabel})` : '';
+      const header = `╭━━━〔 🎓 *الحل النموذجي والشرح${tag}* 〕━━━╮\n│\n`;
       const footer = `\n│\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`;
       return reply(header + solution + footer);
     }

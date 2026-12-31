@@ -186,26 +186,53 @@ const SYS_DEFAULT = 'أنت مساعد ذكي مدمج داخل بوت واتس�
 const need = (reply, ex) => reply(`💡 اكتب النص أو السؤال بعد الأمر مباشرة، أو قم بالرد على رسالة.\nمثال: *${ex}*`);
 
 export default [
-  // 1. شات تفاعلي يتذكر المحادثة السابقة (Multi-turn Chat)
+  // 1. شات تفاعلي يتذكر المحادثة السابقة (Multi-turn Chat) + قراءة الصور والفيديوهات والفويسات والملفات
   {
     name: 'شات',
     aliases: ['chat', 'دردشة', 'تكلم', 'سولف'],
-    desc: 'محادثة تفاعلية مستمرة مع الذكاء الاصطناعي يتذكر فيها كلامك السابق',
-    async run({ jid, text, quotedText, reply, react }) {
-      const q = text || quotedText;
-      if (!q) return need(reply, '/شات عامل إيه يا صاحبي؟');
+    desc: 'محادثة تفاعلية مستمرة مع الذكاء الاصطناعي تدعم قراءة الصور والفيديوهات والفويسات والملفات',
+    async run({ jid, text, quotedText, getMedia, reply, react }) {
+      const q = (text || quotedText || '').trim();
+      let media = null;
+      try {
+        if (typeof getMedia === 'function') {
+          media = await getMedia(['imageMessage', 'videoMessage', 'audioMessage', 'documentMessage', 'stickerMessage']);
+        }
+      } catch (e) {
+        return reply(`❌ تعذر تحميل المرفق: ${e.message}`);
+      }
+
+      if (!q && !media) {
+        return reply(
+          '💡 اكتب رسالتك بعد الأمر أو رد على رسالة/مرفق (*صورة / فيديو / فويس / ملف*).\n' +
+          'مثال: *.شات عامل إيه يا صاحبي؟*'
+        );
+      }
       await react('🧠');
 
       const chatId = jid;
       const history = getHistory(chatId);
+      const persona = 'أنت صديق ذكي وخبير مدمج داخل بوت واتساب "no and no". تذكر ما قاله المستخدم في الرسائل السابقة وتحدث معه كصديق حقيقي بتنسيق مرتب ومرن. إذا أرسل المستخدم صورة أو فيديو أو فويس أو ملف فحلله واشرحه أو أجب عنه بدقة.';
 
-      const persona = 'أنت صديق ذكي وخبير مدمج داخل بوت واتساب "no and no". تذكر ما قاله المستخدم في الرسائل السابقة وتحدث معه كصديق حقيقي بتنسيق مرتب ومرن.';
-      const answer = await ask(persona, q, history);
+      const { queryMultimodalAI } = await import('../../lib/no_ai_engine.js');
+      const res = await queryMultimodalAI(chatId, q, media, {
+        systemOverride: persona,
+        historyOverride: history,
+        saveHistory: false
+      });
 
-      addMessage(chatId, 'user', q);
+      if (res?.error) {
+        await react('⚠️');
+        return reply(res.error);
+      }
+
+      const answer = res?.text || 'عذراً، لم أتمكن من معالجة الطلب حالياً.';
+      const histLabel = res?.mediaLabel ? `[مرفق: ${res.mediaLabel}] ${q}` : q;
+      addMessage(chatId, 'user', histLabel);
       addMessage(chatId, 'assistant', answer);
 
-      await reply(`╭───〔 🧠 *محادثة ذكية بذاكرة مستمرة* 〕───╮\n\n${answer}\n\n╰────────────────────────────╯\n💡 _اكتب *.مسح_الشات* لبدء محادثة جديدة ونسيان السياق._`);
+      const tag = res?.mediaLabel ? ` • 📎 ${res.mediaLabel}` : '';
+      await reply(`╭───〔 🧠 *محادثة ذكية بذاكرة مستمرة${tag}* 〕───╮\n\n${answer}\n\n╰────────────────────────────╯\n💡 _اكتب *.مسح_الشات* لبدء محادثة جديدة ونسيان السياق._`);
       await react('💬');
     },
   },

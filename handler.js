@@ -1238,15 +1238,37 @@ export async function handle(sock, m) {
     }
   } : null;
 
+  const unwrapMediaContainer = (msgObj) => {
+    let cur = msgObj;
+    for (let i = 0; i < 4 && cur; i++) {
+      if (cur.ephemeralMessage?.message) cur = cur.ephemeralMessage.message;
+      else if (cur.viewOnceMessage?.message) cur = cur.viewOnceMessage.message;
+      else if (cur.viewOnceMessageV2?.message) cur = cur.viewOnceMessageV2.message;
+      else if (cur.viewOnceMessageV2Extension?.message) cur = cur.viewOnceMessageV2Extension.message;
+      else if (cur.documentWithCaptionMessage?.message) cur = cur.documentWithCaptionMessage.message;
+      else break;
+    }
+    return cur;
+  };
+
   const getMedia = async (types = ['imageMessage', 'videoMessage', 'stickerMessage', 'audioMessage', 'documentMessage']) => {
-    let src = m, node = types.find(t => m.message[t]);
+    const curMsg = unwrapMediaContainer(m.message);
+    let src = { ...m, message: curMsg }, node = types.find(t => curMsg?.[t]);
     if (!node && quotedMsg) {
-      node = types.find(t => quotedMsg[t]);
-      if (node) src = { key: { remoteJid: jid, id: ci.stanzaId, participant: ci.participant }, message: quotedMsg };
+      const qMsg = unwrapMediaContainer(quotedMsg);
+      node = types.find(t => qMsg?.[t]);
+      if (node) src = { key: { remoteJid: jid, id: ci.stanzaId, participant: ci.participant }, message: qMsg };
     }
     if (!node) return null;
+    const mediaObj = src.message[node] || {};
     const buffer = await downloadMediaMessage(src, 'buffer', {}, { logger, reuploadRequest: sock.updateMediaMessage });
-    return { buffer, type: node, mime: src.message[node]?.mimetype || '' };
+    return {
+      buffer,
+      type: node,
+      mime: mediaObj.mimetype || '',
+      fileName: mediaObj.fileName || mediaObj.title || '',
+      caption: mediaObj.caption || ''
+    };
   };
 
   const c = {

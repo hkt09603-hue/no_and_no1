@@ -24,7 +24,7 @@ export default [
       '.ai نمط 3  (لتفعيل شخصية الحكيم الهادئ 🧘‍♂️)',
       '.ai مسح   (لتفريغ الذاكرة وبدء شات جديد 🧹)'
     ],
-    async run({ sock, jid, m, text, quotedText, sender, pushName, reply, react }) {
+    async run({ sock, jid, m, text, quotedText, getMedia, sender, pushName, reply, react }) {
       const q = (text || quotedText || '').trim();
       const userKey = sender || jid;
 
@@ -70,8 +70,18 @@ export default [
         return reply(`🧹 *تم مسح ذاكرة محادثة NO & NO AI بنجاح!*\nأنا جاهز لموضوع جديد تماماً.`);
       }
 
-      // 3. مساعدة وشرح لو لم يكتب سؤال
-      if (!q) {
+      // التحقق من وجود مرفق (صورة، فيديو، فويس/صوت، ملف/PDF)
+      let media = null;
+      try {
+        if (typeof getMedia === 'function') {
+          media = await getMedia(['imageMessage', 'videoMessage', 'audioMessage', 'documentMessage', 'stickerMessage']);
+        }
+      } catch (e) {
+        return reply(`❌ تعذر تحميل المرفق: ${e.message}`);
+      }
+
+      // 3. مساعدة وشرح لو لم يكتب سؤال ولم يرفق وسائط
+      if (!q && !media) {
         const curId = getUserPersona(userKey);
         const cur = PERSONAS[curId];
         let t = `╔══════════════════════════════════════╗\n`;
@@ -81,21 +91,27 @@ export default [
         t += `🎭 *الشخصية الحالية:* ${cur.name}\n\n`;
         t += `💡 *كيفية الاستخدام:*\n`;
         t += `▪️ اكتب سؤالك مباشرة: *.ai كيف أبدأ تعلم الذكاء الاصطناعي؟*\n`;
+        t += `▪️ أو ابعت/رد على *صورة / فيديو / فويس / ملف (PDF أو نص/كود)* مع *.ai*\n`;
         t += `▪️ لتغيير الشخصية والأسلوب: *.ai نمط*\n`;
         t += `▪️ لمسح الذاكرة وبدء موضوع جديد: *.ai مسح*\n\n`;
         t += `👑 *من تطوير وبناء المهندس:* *no and no*`;
         return reply(t);
       }
 
-      // 4. تشغيل الذكاء الاصطناعي
+      // 4. تشغيل الذكاء الاصطناعي (نص + وسائط)
       await react('⚡');
       try {
-        const res = await queryCustomAI(userKey, q);
+        const res = await queryCustomAI(userKey, q, null, media);
+        if (res?.error) {
+          await react('⚠️');
+          return reply(res.error);
+        }
         const answer = (res && (res.text || res.response || res.answer)) ? (res.text || res.response || res.answer) : 'أهلاً بك يا غالي! محرك NO & NO AI يعمل بكامل طاقته لخدمتك، اسألني أي سؤال.';
         const persona = (res && res.persona) ? res.persona : (PERSONAS['1'] || { emoji: '😎', badge: 'كاجوال & مرح' });
+        const mediaTag = res?.mediaLabel ? ` • 📎 ${res.mediaLabel}` : '';
         
         let header = `╔══════════════════════════════════════╗\n`;
-        header += `║   ${persona.emoji} 𝑵𝑶 & 𝑵𝑶 𝑨𝑰 • [${persona.badge}]   ║\n`;
+        header += `║   ${persona.emoji} 𝑵𝑶 & 𝑵𝑶 𝑨𝑰 • [${persona.badge}]${mediaTag}   ║\n`;
         header += `╚══════════════════════════════════════╝\n\n`;
 
         let footer = `\n\n──────────────────────────────\n`;
