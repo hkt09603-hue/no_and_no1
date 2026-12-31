@@ -79,20 +79,16 @@ export default [
       await react(val ? '🔓' : '🔒');
       return reply(
         val
-          ? '🔓 *تم فتح أمر .فنش* — دلوقتي أي أدمن في أي جروب يقدر ينفّذه (مع تأكيد).'
+          ? '🔓 *تم فتح أمر .فنش* — دلوقتي أي أدمن في أي جروب يقدر ينفّذه فوراً.'
           : '🔒 *تم قفل أمر .فنش* — مفيش أي أدمن هيقدر ينفّذه غير المطور الأساسي.'
       );
     }
   },
 
   { name: 'فنش', aliases: ['زرف', 'destroy', 'nuke', 'finish'], desc: 'طرد كل الأعضاء وتغيير كل حاجة في الجروب (مقفول افتراضياً ويُفتح من المطور)', admin: true, group: true, botAdmin: true,
-    async run({ sock, jid, meta, sender, isOwner, args, reply }) {
+    async run({ sock, jid, meta, sender, isOwner, reply }) {
       if (!isOwner && !db.settings.finishEnabled) {
         return reply('🔒 أمر *.فنش* مقفول حالياً من المطور الأساسي.');
-      }
-      const conf = (args[0] || '').trim().toLowerCase();
-      if (!['تأكيد', 'تاكيد', 'confirm'].includes(conf)) {
-        return reply('⚠️ *تحذير خطير*\n\nالأمر ده هيطرد *كل* أعضاء الجروب ويغيّر اسمه ووصفه وصورته ويقفله نهائيًا مع رسالة مرعبة باسم *no and no* و *fox*. الفعل ده مينفعش يترجع.\n\nلو متأكد، اكتب:\n*.فنش تأكيد*');
       }
 
       const allParticipantJids = (meta?.participants || []).map(p => p.id).filter(Boolean);
