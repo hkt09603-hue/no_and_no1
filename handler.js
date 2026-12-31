@@ -118,17 +118,17 @@ export async function handleGroupStatusStanza(sock, node) {
     g.statusWarns ??= {};
     g.statusWarns[senderNum] = (g.statusWarns[senderNum] || 0) + 1;
     const n = g.statusWarns[senderNum];
-    let msg = `╭━━━〔 ⚠️ *ممنوع حالة الروم يا شبح* 〕━━━╮\n│\n│ 🚫 اركن على جنب يا @${senderNum}، حالات الروم بتاعت الإدارة بس مش لأي حد!\n│ ⚠️ إنذارك: *${n} / 2*\n`;
+    let msg = `╭━━━〔 ⚠️ *حالة المجموعة ممنوعة* 〕━━━╮\n│\n│ 🚫 عذراً @${senderNum}، نشر حالات المجموعة مخصص للمشرفين فقط.\n│ ⚠️ تحذير: *${n} / 2*\n`;
     if (n >= 2) {
       if (isBotAdmin) {
         await sock.groupParticipantsUpdate(groupJid, [targetJid], 'remove').catch(() => {});
         delete g.statusWarns[senderNum];
-        msg += `│ 👢 بح خلصت فرصك — اترزعت شلوت بره الروم على وضعك!\n`;
+        msg += `│ 👢 تم طرد العضو لتجاوز الحد المسموح من التحذيرات.\n`;
       } else {
-        msg += `│ ⚠️ ارفعني رول (أدمن) يا زعيم عشان أشوطه بره علطول.\n`;
+        msg += `│ ⚠️ يرجى ترقية البوت إلى مشرف لتنفيذ الطرد تلقائياً.\n`;
       }
     } else {
-      msg += `│ 📌 دي أول إنذار ليك.. التانية هتطير بره الروم من غير سلام!\n`;
+      msg += `│ 📌 هذا هو التحذير الأول، تكرار المخالفة سيؤدي للطرد.\n`;
     }
     msg += `│\n╰━━━━━━━━━━━━━━━━━━━━━╯`;
     save();
@@ -678,7 +678,7 @@ export async function handle(sock, m) {
           if (g.kickLog.length > 40) g.kickLog.length = 40;
           save();
         }
-        await reply(`🚨 *صد الهجوم:* رصدنا *${hits.length}* حسابات بترمي روابط في نفس الوقت — الروم اتقفل والمهاجمين طاروا بره!`);
+        await reply(`🚨 *صد الهجوم:* تم رصد *${hits.length}* حسابات ترسل روابط في نفس الوقت — تم قفل المجموعة وطرد المخالفين.`);
         return;
       }
     }
@@ -688,11 +688,11 @@ export async function handle(sock, m) {
       g.contactWarns ??= {};
       g.contactWarns[k] = (g.contactWarns[k] || 0) + 1;
       const n = g.contactWarns[k];
-      let cMsg = `╭━━━〔 📇 *ممنوع جهات الاتصال* 〕━━━╮\n│\n│ 🚫 ممنوع رمي أرقام/جهات اتصال هنا يسطا @${k}!\n│ ⚠️ إنذار: *${n} / 3*\n`;
+      let cMsg = `╭━━━〔 📇 *ممنوع جهات الاتصال* 〕━━━╮\n│\n│ 🚫 عذراً @${k}، إرسال جهات الاتصال ممنوع في هذه المجموعة.\n│ ⚠️ تحذير: *${n} / 3*\n`;
       if (n >= 3 && isBotAdmin) {
         await sock.groupParticipantsUpdate(jid, [sender], 'remove').catch(() => {});
         delete g.contactWarns[k];
-        cMsg += `│ 👢 خلصت فرصك — اترزعت طردة بره الروم!\n`;
+        cMsg += `│ 👢 تم طرد العضو لتجاوز الحد المسموح من التحذيرات.\n`;
       }
       cMsg += `│\n╰━━━━━━━━━━━━━━━━━━━━━╯`;
       save();
@@ -714,7 +714,7 @@ export async function handle(sock, m) {
           await sock.sendMessage(jid, { delete: m.key }).catch(() => {});
           await sock.groupParticipantsUpdate(jid, [sender], 'remove').catch(() => {});
         }
-        await reply(`🛡️ *منع التلغيم:* @${numOf(sender)} حاول يرمي رسالة تلغيم/لاج في الروم — اتنسفت وطار بره!`, [sender]);
+        await reply(`🛡️ *منع التلغيم:* تم حذف رسالة تلغيم من @${numOf(sender)} وطرده لحماية المجموعة.`, [sender]);
         return;
       }
     }
@@ -743,11 +743,11 @@ export async function handle(sock, m) {
         g.suspendWarns ??= {};
         g.suspendWarns[k] = (g.suspendWarns[k] || 0) + 1;
         const w = g.suspendWarns[k];
-        let sMsg = `🛡️ *درع التعليق:* ابلع حذف يا @${k}! الكلام/الرابط ده بيقفل الروم من واتساب.\n⚠️ إنذار: *${w} / 2*`;
+        let sMsg = `🛡️ *درع التعليق:* تم حذف رسالة @${k} لاحتوائها على محتوى أو رابط خطر على المجموعة.\n⚠️ تحذير: *${w} / 2*`;
         if (w >= 2 && isBotAdmin) {
           await sock.groupParticipantsUpdate(jid, [sender], 'remove').catch(() => {});
           delete g.suspendWarns[k];
-          sMsg += `\n👢 اتشاط بره الروم لحماية الجروب!`;
+          sMsg += `\n👢 تم طرد العضو لحماية المجموعة.`;
         }
         save();
         await reply(sMsg, [sender]);
@@ -760,7 +760,7 @@ export async function handle(sock, m) {
       const msgCi = getCI(m.message);
       if (msgCi?.isForwarded && (msgCi.forwardingScore || 0) >= 5) {
         if (isBotAdmin) await sock.sendMessage(jid, { delete: m.key }).catch(() => {});
-        await reply(`🛡️ *منع التوجيه المتكرر:* ممنوع رمي رسائل مُعاد توجيهها كتير هنا يا @${numOf(sender)} عشان الروم ميتعلّقش.`, [sender]);
+        await reply(`🛡️ *منع التوجيه المتكرر:* يُمنع إرسال رسائل مُعاد توجيهها بكثرة يا @${numOf(sender)} لحماية المجموعة.`, [sender]);
         return;
       }
     }
@@ -781,7 +781,7 @@ export async function handle(sock, m) {
           if (prev.count >= 3) {
             if (isBotAdmin) await sock.sendMessage(jid, { delete: m.key }).catch(() => {});
             global.__floodMap.delete(fKey);
-            await reply(`🛡️ *منع التكرار:* اهدى يا @${numOf(sender)}! بلاش تكرار نفس الرسالة ورا بعض.`, [sender]);
+            await reply(`🛡️ *منع التكرار:* يرجى عدم تكرار نفس الرسالة يا @${numOf(sender)}.`, [sender]);
             return;
           }
         } else {
@@ -794,7 +794,7 @@ export async function handle(sock, m) {
     const emojiMatches = text.match(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu);
     if (text.length > 4000 || (emojiMatches && emojiMatches.length >= 120)) {
       if (isBotAdmin) await sock.sendMessage(jid, { delete: m.key }).catch(() => {});
-      await reply(`🛡️ *فرم اللّاج:* الرسالة التقيلة بتاعت @${numOf(sender)} اتنسفت قبل ما تهنج الروم يا شبح!`, [sender]);
+      await reply(`🛡️ *حماية ضد اللاج:* تم حذف رسالة طويلة/ثقيلة من @${numOf(sender)} لحماية المجموعة.`, [sender]);
       return;
     }
     if (g.frozen && isBotAdmin) {
@@ -824,24 +824,24 @@ export async function handle(sock, m) {
       g[warnMapKey] ??= {};
       g[warnMapKey][k] = (g[warnMapKey][k] || 0) + 1;
       const n = g[warnMapKey][k];
-      let msg = `╭━━━〔 ⚠️ *${title}* 〕━━━╮\n│\n│ 🚫 اركن يا @${k}، ${reason}\n│ ⚠️ إنذارك: *${n} / ${maxWarns}*\n`;
+      let msg = `╭━━━〔 ⚠️ *${title}* 〕━━━╮\n│\n│ 🚫 عذراً @${k}، ${reason}\n│ ⚠️ تحذير: *${n} / ${maxWarns}*\n`;
       if (n >= maxWarns) {
         if (isBotAdmin) {
           await sock.groupParticipantsUpdate(jid, [sender], 'remove').catch(() => {});
           delete g[warnMapKey][k];
-          msg += `│ 👢 بح خلصت فرصك — اترزعت شلوت بره الروم!\n`;
+          msg += `│ 👢 تم طرد العضو لتجاوز الحد المسموح من التحذيرات.\n`;
         } else {
-          msg += `│ ⚠️ ارفعني رول (أدمن) عشان أشوط المخالفين.\n`;
+          msg += `│ ⚠️ يرجى ترقية البوت إلى مشرف لتنفيذ الطرد تلقائياً.\n`;
         }
       } else if (isBotAdmin) {
-        msg += `│ 🗑️ كلامك اتنسف.. ركّز عشان متتفرمش!\n`;
+        msg += `│ 🗑️ تم حذف الرسالة، يرجى الالتزام بقوانين المجموعة.\n`;
       }
       msg += `│\n╰━━━━━━━━━━━━━━━━━━━━━╯`;
       save();
       await reply(msg, [sender]);
     };
     if (g.antilink && LINK_RE.test(text)) {
-      await applyWarnKick('linkWarns', 4, 'ممنوع اللينكات', 'ممنوع رمي لينكات هنا يسطا عشان متتفرمش!');
+      await applyWarnKick('linkWarns', 4, 'ممنوع الروابط', 'إرسال الروابط ممنوع في هذه المجموعة.');
       return;
     }
     if (g.antiprofanity && text) {
@@ -851,11 +851,11 @@ export async function handle(sock, m) {
         const k = numOf(sender);
         g.warns[k] = (g.warns[k] || 0) + 1;
         const n = g.warns[k];
-        let msg = `┏━━━〔 🛡️ *فلتر المجال • ممنوع الغلط* 〕━━━┓\n┃ 🚫 لسانك يا @${k}، الغلط ممنوع في الروم!\n┃ ⚠️ إنذار: *${n} / 3*\n`;
+        let msg = `┏━━━〔 🛡️ *فلتر الألفاظ النابية* 〕━━━┓\n┃ 🚫 عذراً @${k}، الألفاظ النابية ممنوعة في المجموعة.\n┃ ⚠️ تحذير: *${n} / 3*\n`;
         if (n >= 3 && isBotAdmin) {
           await sock.groupParticipantsUpdate(jid, [sender], 'remove').catch(() => {});
           delete g.warns[k];
-          msg += `┃ 👢 كملت التلاتة — اترزعت طردة بره!\n`;
+          msg += `┃ 👢 تم طرد العضو لتجاوز الحد المسموح من التحذيرات.\n`;
         }
         msg += `┗━━━━━━━━━━━━━━━━━━━━━━━━━━┛`;
         save();
@@ -883,7 +883,7 @@ export async function handle(sock, m) {
       if (arr.length >= 5) {
         groupSpamMap.set(spKey, []);
         if (isBotAdmin) await sock.sendMessage(jid, { delete: m.key }).catch(() => {});
-        await reply(`⚠️ اهدى يا شبح @${numOf(sender)}! بلاش سبام في الروم عشان متتشاطش.`, [sender]);
+        await reply(`⚠️ يرجى عدم الإرسال المتكرر (السبام) يا @${numOf(sender)}.`, [sender]);
         return;
       }
     }
@@ -893,7 +893,7 @@ export async function handle(sock, m) {
         const k = numOf(sender);
         g.warns[k] = (g.warns[k] || 0) + 1;
         const n = g.warns[k];
-        let msg = `╭━━━〔 ⚠️ *كلمة مش نضيفة* 〕━━━╮\n│\n│ 🚫 ابلع حذف يا @${k}، الكلام ده مش في الروم هنا!\n│ ⚠️ إنذارك: *${n} / 3*\n`;
+        let msg = `╭━━━〔 ⚠️ *كلمة محظورة* 〕━━━╮\n│\n│ 🚫 تم حذف رسالتك يا @${k} لاحتوائها على لفظ ممنوع!\n│ ⚠️ تحذير: *${n} / 3*\n`;
         if (n >= 3) {
           await sock.groupParticipantsUpdate(jid, [sender], 'remove').catch(() => {});
           delete g.warns[k];
@@ -982,7 +982,7 @@ export async function handle(sock, m) {
   const sendMainMenu = async () => {
     const startMsgTime = m.messageTimestamp ? Number(m.messageTimestamp) * 1000 : Date.now() - 40;
     const latency = Math.max(15, Math.min(2500, Math.abs(Date.now() - startMsgTime)));
-    return await sendMainMenuWithSections(sock, jid, m.pushName || 'يا شبح', u, latency, m);
+    return await sendMainMenuWithSections(sock, jid, m.pushName || 'عضو', u, latency, m);
   };
 
   const sendSectionMenu = async (num) => {
@@ -999,14 +999,14 @@ export async function handle(sock, m) {
     const banner = getThemeBanner();
     const totalCmds = uniqueCommands().filter(c => !c.owner && c.section !== 'owner').length;
     const botText =
-      `╭━━〔 ⚡ *${config.botName} • صاحي وشغال* ⚡ 〕━━╮\n│\n` +
-      `│ 👑 *على وضعك يا ${m.pushName || 'زعيم'}!*\n` +
-      `│ 🔥 الترسانة جاهزة وتحت أمرك (*${totalCmds}* أمر).\n` +
+      `╭━━〔 ⚡ *${config.botName} • متصل ويعمل* ⚡ 〕━━╮\n│\n` +
+      `│ 👑 *مرحباً بك يا ${m.pushName || 'صديقي'}!*\n` +
+      `│ ✨ البوت جاهز لخدمتك (*${totalCmds}* أمر).\n` +
       `│\n` +
-      `│ • اكتب *اوامر* أو *.اوامر* وافتح الواجهة.\n` +
-      `│ • اكتب *.كل_الاوامر* لكل الترسانة نص.\n` +
-      `│ • اكتب *.تنصيب* واعمل بوت على رقمك.\n` +
-      `│ • اكتب *.ذكاء* وعيش مع أذكى موديل.\n` +
+      `│ • اكتب *اوامر* أو *.اوامر* لعرض القائمة.\n` +
+      `│ • اكتب *.كل_الاوامر* لعرض جميع الأوامر نصياً.\n` +
+      `│ • اكتب *.تنصيب* لربط بوت على رقمك.\n` +
+      `│ • اكتب *.ذكاء* للتحدث مع الذكاء الاصطناعي.\n` +
       `│\n` +
       `╰━━〔 ${theme.name} • تطوير: ${config.developer} 〕━━╯`;
     try {
@@ -1064,7 +1064,7 @@ export async function handle(sock, m) {
   // 👑 الأمر السري للمطور فقط: .noandno
   if (['noandno', 'المطور_السرية', 'مطورين_سري'].includes(name)) {
     if (!isOwner) {
-      return reply('❌ اركن يسطا، الأمر ده مش موجود ولا متاح أصلاً.');
+      return reply('❌ عذراً، هذا الأمر غير معروف أو غير متاح.');
     }
     await react('👑');
     const secretText = secretOwnerMenu(m.pushName || 'المطور الأساسي');
@@ -1074,7 +1074,7 @@ export async function handle(sock, m) {
   // 🕶️ القسم السري للتحكم في البوتات الفرعية: .لوحة_الفرعيات / .تحكم_فرعي
   if (['لوحة_الفرعيات', 'تحكم_فرعي', 'submaster', 'سري_الفرعيات'].includes(name)) {
     if (!isOwner) {
-      return reply('❌ اركن يسطا، الأمر ده مش موجود ولا متاح أصلاً.');
+      return reply('❌ عذراً، هذا الأمر غير معروف أو غير متاح.');
     }
     await react('🕶️');
     const { subbotMasterMenu } = await import('./commands/owner/subbot_master.js');
@@ -1108,10 +1108,10 @@ export async function handle(sock, m) {
     for (let i = 0; i < names.length; i += 3) chunks.push('│ ' + names.slice(i, i + 3).join(' • '));
     const header =
       `╭━━〔 ⚡ *${config.botName} • كل الأوامر* ⚡ 〕━━╮\n` +
-      `│ 👤 ${m.pushName || 'يا شبح'}\n` +
+      `│ 👤 ${m.pushName || 'عضو'}\n` +
       `│ 📌 *${all.length}* أمر ⟫ 🗂️ *${sections.length}* قسم\n` +
       `╰━━━━━━━━━━━━━━━━━━━━━╯\n` +
-      `╭─⟪ 📦 ترسانة ${config.botName} ⟫ ${all.length}\n`;
+      `╭─⟪ 📦 أوامر ${config.botName} ⟫ ${all.length}\n`;
     const textAll = header + chunks.join('\n') + `\n╰━━━━━━━━━━━━━━━━━━━━━╯`;
     try {
       await sock.sendMessage(jid, {
@@ -1125,7 +1125,7 @@ export async function handle(sock, m) {
   // 3. أمر البحث عن الأوامر
   if (['بحث', 'search', 'find'].includes(name)) {
     const q = rawArgs.join(' ').toLowerCase().trim();
-    if (!q) return reply(`🔍 اكتب اسم الأمر أو جزء منه يا شبح.\nمثال: *${usedPrefix || '.'}بحث استثمار*`);
+    if (!q) return reply(`🔍 اكتب اسم الأمر أو جزء منه للبحث.\nمثال: *${usedPrefix || '.'}بحث استثمار*`);
     const all = uniqueCommands();
     const matched = all.filter(c =>
       c.name.includes(q) ||
@@ -1133,7 +1133,7 @@ export async function handle(sock, m) {
       (c.desc && c.desc.includes(q))
     );
     if (!matched.length) {
-      return reply(`❌ مفيش أمر بالاسم ده: "*${q}*" يا دولي.\n💡 اكتب *${usedPrefix || '.'}اوامر* وافتح الترسانة.`);
+      return reply(`❌ لم يتم العثور على أي أمر يطابق: "*${q}*".\n💡 اكتب *${usedPrefix || '.'}اوامر* لتصفح الأقسام.`);
     }
     let res = `╭━━━〔 🔍 *نتائج البحث عن:* "${q}" 〕━━━╮\n│\n`;
     res += matched.map(c => `│ ▫️ *${usedPrefix || '.'}${c.name}*\n│    ↳ ${c.desc || '—'}`).join('\n│\n');
@@ -1153,20 +1153,20 @@ export async function handle(sock, m) {
         .slice(0, 3);
       if (suggestions.length) {
         const list = suggestions.map(x => `│ 🔹 *${usedPrefix}${x.name}* — ${x.desc || ''}`).join('\n');
-        return reply(`╭━━━〔 🔎 *تقصد واحد من دول يا شبح؟* 〕━━━╮\n│\n${list}\n│\n│ 💡 اكتب *${usedPrefix}اوامر* لكل الأقسام.\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`);
+        return reply(`╭━━━〔 🔎 *هل تقصد أحد هذه الأوامر؟* 〕━━━╮\n│\n${list}\n│\n│ 💡 اكتب *${usedPrefix}اوامر* لعرض كل الأقسام.\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`);
       }
     }
     return;
   }
 
   if (!isOwner && !isCoOwner && (db.settings.disabled || []).includes(cmd.name)) {
-    return reply('🚫 الأمر ده مقفول مؤقتاً من إدارة المجال يسطا.');
+    return reply('🚫 هذا الأمر معطّل مؤقتاً من قِبل إدارة البوت.');
   }
   if (!isOwner && (db.settings.disabledSections || []).includes(cmd.section)) {
-    return reply('🚫 القسم ده مقفول مؤقتاً من المطور يا دولي.');
+    return reply('🚫 هذا القسم معطّل مؤقتاً من قِبل المطور.');
   }
   if (!isOwner && ((subCfg.blockedSections || []).includes(cmd.section) || (subCfg.blockedCmds || []).includes(cmd.name))) {
-    return reply('🚫 الأمر أو القسم ده مش شغال على البوت الفرعي ده يا شبح.');
+    return reply('🚫 هذا الأمر أو القسم غير متاح على هذا البوت الفرعي.');
   }
 
   if (cmd.owner && !isOwner) {
@@ -1174,7 +1174,7 @@ export async function handle(sock, m) {
     if (isCoOwner && !DANGEROUS_FOR_CO_OWNERS.includes(cmd.name)) {
       // المطور الفرعي مصرح له بالأوامر العادية
     } else if (isCoOwner) {
-      return reply('⛔ اركن على جنب يا كو، الأمر ده تقيل وبتاع المطور الأساسي بس!');
+      return reply('⛔ هذا الأمر عالي الخطورة ومخصص للمطور الأساسي فقط.');
     } else {
       let allowedForAssistant = false;
       if (isAssistant) {
@@ -1189,15 +1189,15 @@ export async function handle(sock, m) {
       }
       if (!allowedForAssistant) {
         console.log('[OWNER-DENY]', JSON.stringify({ cmd: cmd.name, sender, sn, remoteJid: m.key.remoteJid, remoteJidAlt: m.key.remoteJidAlt, participant: m.key.participant, bot: sock.user?.id }));
-        return reply(isAssistant ? '⛔ ممعاكش الصلاحية للأمر ده يا مساعد.' : '⛔ متلعبش هنا يسطا — الأمر ده للمطور بس!');
+        return reply(isAssistant ? '⛔ ليس لديك الصلاحية المحددة لاستخدام هذا الأمر.' : '⛔ هذا الأمر مخصص لمطور البوت فقط.');
       }
     }
   }
 
-  if (cmd.group && !isGroup) return reply('⛔ الأمر ده للرومات والجروبات بس يا دولي.');
-  if (cmd.admin && !(isAdmin || isOwner || isCoOwner)) return reply('⛔ متعملش فيها أدمن يسطا — الأمر ده للمشرفين بس!');
-  if (cmd.botAdmin && !isBotAdmin) return reply('⚠️ ارفع البوت رول (أدمن) الأول يا زعيم عشان ينفذ.');
-  if (cmd.section === 'games' && isGroup && g.games === false && !(isOwner || isCoOwner)) return reply('🎮 الألعاب مقفولة في الروم من الإدارة يا معلم.');
+  if (cmd.group && !isGroup) return reply('⛔ هذا الأمر يعمل داخل المجموعات فقط.');
+  if (cmd.admin && !(isAdmin || isOwner || isCoOwner)) return reply('⛔ هذا الأمر مخصص لمشرفي المجموعة فقط.');
+  if (cmd.botAdmin && !isBotAdmin) return reply('⚠️ يجب ترقية البوت إلى مشرف لتنفيذ هذا الأمر.');
+  if (cmd.section === 'games' && isGroup && g.games === false && !(isOwner || isCoOwner)) return reply('🎮 الألعاب معطّلة في هذه المجموعة من قِبل الإدارة.');
 
   // تحديد الهدف (منشن / رد على رسالة / رقم)
   let quotedParticipant = ci?.participantPn || ci?.participant || ci?.participantAlt || null;
@@ -1351,6 +1351,6 @@ export async function handle(sock, m) {
   } catch (e) {
     console.error(`خطأ في تشغيل الأمر ${name}:`, e);
     pushError(name, e);
-    reply(`╭━━━〔 ⚠️ *عطل في الأمر* 〕━━━╮\n│\n│ ❌ الدنيا علقت وأنا بنفذ الأمر يا شبح:\n│ 📌 *${String(e.message || e).slice(0, 180)}*\n│\n╰━━━━━━━━━━━━━━━━━━━━━╯`);
+    reply(`╭━━━〔 ⚠️ *تنبيه خطأ* 〕━━━╮\n│\n│ ❌ حدث خطأ أثناء تنفيذ الأمر:\n│ 📌 *${String(e.message || e).slice(0, 180)}*\n│\n╰━━━━━━━━━━━━━━━━━━━━━╯`);
   }
 }

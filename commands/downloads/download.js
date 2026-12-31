@@ -626,7 +626,7 @@ export async function fetchFile(kind, query) {
   if (/(youtu\.be|youtube\.com)/i.test(String(query))) {
     throw new Error('يوتيوب حظر تحميل الرابط ده مباشرة من السيرفر (403). أضف YOUTUBE_COOKIES في Railway أو ابعت اسم الأغنية/الفيديو.');
   }
-  throw new Error('تعذر تحميل المقطع حالياً. جرب اسم تاني أو ابعت رابط مباشر يا شبح.');
+  throw new Error('تعذر تحميل المقطع حالياً. جرب اسماً آخر أو أرسل رابطاً مباشراً.');
 }
 
 async function sendDownloaded(c, kind, query, label) {
@@ -650,12 +650,12 @@ async function sendDownloaded(c, kind, query, label) {
           ...(seconds ? { seconds } : {})
         });
       } else {
-      throw new Error('معرفتش أجهز ملف MP3 شغال يسطا، جرب اسم تاني أو ابعت رابط مباشر.');
+        throw new Error('تعذر تجهيز ملف MP3 صالح للتشغيل، جرب اسماً آخر أو رابطاً مباشراً.');
       }
     } else if (buf.length > 60 * 1024 * 1024 || ext !== 'mp4') {
       await send({ document: buf, mimetype: 'video/' + (ext || 'mp4'), fileName: path.basename(file) });
     } else {
-      await send({ video: buf, caption: `╭━━━〔 📥 *اتحمّل يا شبح* 〕━━━╮\n│\n│ 🎬 المصدر: *${label}*\n│ ⚡ *${config.botName}*\n│\n╰━━━━━━━━━━━━━━━━━━━━━━╯` });
+      await send({ video: buf, caption: `╭━━━〔 📥 *تم التحميل بنجاح* 〕━━━╮\n│\n│ 🎬 المصدر: *${label}*\n│ ⚡ *${config.botName}*\n│\n╰━━━━━━━━━━━━━━━━━━━━━━╯` });
     }
     await react('✅');
   } finally {
