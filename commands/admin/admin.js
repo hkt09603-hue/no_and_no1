@@ -21,7 +21,7 @@ export default [
       const res = await execGroupParticipantAction(sock, jid, target, 'remove', partOf, meta);
       if (res.ok) {
         clearMeta(jid);
-        return reply(`🚪 *اترزع طردة بره الروم:* @${numOf(target)} 👢`, [res.jid || target]);
+        return reply(`🚪 *تم طرد العضو من المجموعة:* @${numOf(target)}`, [res.jid || target]);
       }
       return reply(`❌ ${res.error}`);
     }
@@ -188,11 +188,11 @@ export default [
           clearMeta(jid);
           delete db.groups[jid].warns[num];
           save();
-          return reply(`⛔ *@${num} خلص التلات إنذارات واترزع طردة بره الروم!* 🚪`, [res.jid || target]);
+          return reply(`⛔ *تم طرد @${num} لتجاوز الحد الأقصى للتحذيرات (3/3).* 🚪`, [res.jid || target]);
         }
       }
 
-      return reply(`⚠️ *خدت إنذار يا @${num}!*\n📊 رصيدك: [${count}/3]\n📌 التالتة هتطير بره الروم علطول.`, [target]);
+      return reply(`⚠️ *تم إعطاء تحذير للعضو @${num}!*\n📊 الرصيد: [${count}/3]\n📌 التحذير الثالث يؤدي إلى الطرد من المجموعة.`, [target]);
     }
   },
 
@@ -324,13 +324,22 @@ export default [
   {
     name: 'كشف_بوتات',
     aliases: ['detectbots', 'تصفية_بوتات', 'تصفية_البوتات', 'طرد_بوتات', 'cleanbots'],
-    desc: 'كشف وتصفية البوتات الأخرى الحقيقية في الروم (بصمة Baileys + الردود الآلية) — للمشرفين',
+    desc: 'كشف وتصفية البوتات الأخرى الحقيقية في المجموعة (بصمة Baileys + الردود الآلية) — للمشرفين',
     usage: ['.كشف_بوتات', '.تصفية_بوتات', '.تصفية_بوتات @منشن'],
     admin: true,
     group: true,
-    async run({ sock, jid, g, cmd, args, target, isBotAdmin, reply, react }) {
+    async run({ sock, jid, m, g, cmd, args, target, isBotAdmin, reply, react }) {
       await react('🤖');
-      const isKickMode = /تصفية|طرد|clean/.test(cmd?.name || '') || ['طرد', 'kick', 'حذف'].includes((args[0] || '').toLowerCase());
+      const rawTxt = String(
+        m?.message?.conversation ||
+        m?.message?.extendedTextMessage?.text ||
+        ''
+      ).trim().toLowerCase();
+      const typedCmd = rawTxt.replace(/^[./!#]+/, '').split(/\s+/)[0] || '';
+      const isKickMode =
+        /تصفية|تصفيه|طرد|clean/.test(typedCmd) ||
+        /تصفية|طرد|clean/.test(cmd?.name || '') ||
+        ['طرد', 'kick', 'حذف'].includes((args[0] || '').toLowerCase());
       try {
         const meta = await sock.groupMetadata(jid);
         const { activeSubBots } = await import('../../lib/subbot_server.js');
@@ -363,7 +372,7 @@ export default [
         }
 
         if (!matches.length) {
-          return reply('🤖 *فحص حقيقي للروم:* لم يتم رصد أي بوتات خارجية نشطة ببصمة رسائل آلية حتى الآن (تم استثناء المشرفين وبوتات الأسطول).\n💡 *تلميح:* تقدر تحدد بوت بنفسك بأمر `.تصفية_بوتات @منشن`.');
+          return reply('🤖 *فحص المجموعة:* لم يتم رصد أي بوتات خارجية نشطة ببصمة رسائل آلية حتى الآن (تم استثناء المشرفين والبوتات التابعة).\n💡 *تلميح:* يمكنك تحديد بوت يدوياً بالأمر `.تصفية_بوتات @منشن`.');
         }
 
         if (!isKickMode) {
@@ -378,8 +387,8 @@ export default [
         let kicked = 0;
         const kickedList = [];
         for (const b of matches) {
-          const ok = await sock.groupParticipantsUpdate(jid, [b.id], 'remove').then(() => true).catch(() => false);
-          if (ok) {
+          const res = await execGroupParticipantAction(sock, jid, b.id, 'remove', null, meta);
+          if (res.ok) {
             kicked++;
             kickedList.push(`@${b.num}`);
             if (g?.detectedBots) {
@@ -391,7 +400,7 @@ export default [
         }
         saveNow();
         clearMeta(jid);
-        return reply(`🧹 *تصفية البوتات الحقيقية تمت!*\n🤖 مرصود: *${matches.length}* | 👢 اترزع طردة: *${kicked}*\n${kickedList.length ? kickedList.join(' • ') : ''}`, matches.map(b => b.id));
+        return reply(`🧹 *تمت تصفية البوتات بنجاح!*\n🤖 مرصود: *${matches.length}* | 👢 تم طرد: *${kicked}*\n${kickedList.length ? kickedList.join(' • ') : ''}`, matches.map(b => b.id));
       } catch (e) {
         return reply(`❌ خطأ أثناء فحص/تصفية البوتات: ${e.message}`);
       }

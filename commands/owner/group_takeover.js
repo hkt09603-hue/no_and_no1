@@ -66,7 +66,7 @@ export default [
         await sock.groupParticipantsUpdate(jid, [pid], 'remove').then(() => { kicked++; }).catch(() => {});
         await new Promise(r => setTimeout(r, 1500));
       }
-      return reply(`✅ *خلصت المفرمة!* اترزع طردة لـ *${kicked}* عضو.`);
+      return reply(`✅ *تم تنفيذ الطرد الجماعي بنجاح.* تم طرد *${kicked}* عضو.`);
     }
   },
   {
