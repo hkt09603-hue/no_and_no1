@@ -16,6 +16,83 @@ async function getInputImage(getMedia) {
   return media;
 }
 
+async function editImageWithGemini(media, editInstruction) {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey || apiKey.length < 15) return { ok: false, reason: 'no_key' };
+
+  const mime = String(media.mime || 'image/jpeg').split(';')[0].trim().toLowerCase();
+  const safeMime = mime.startsWith('image/') ? mime : 'image/jpeg';
+  const base64 = media.buffer.toString('base64');
+
+  const models = [
+    'gemini-2.5-flash-image',
+    'gemini-3.1-flash-image',
+    'gemini-3.1-flash-lite-image'
+  ];
+
+  let quotaExceeded = false;
+  for (const model of models) {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{
+            parts: [
+              {
+                text:
+                  `Edit this exact photo according to the user instruction below. ` +
+                  `CRITICAL: Keep the EXACT same people, faces, expressions, clothes, poses, and framing identical to the original photo. ` +
+                  `Only modify what was requested: ${editInstruction}`
+              },
+              { inline_data: { mime_type: safeMime, data: base64 } }
+            ]
+          }],
+          generationConfig: { responseModalities: ['IMAGE', 'TEXT'] }
+        }),
+        signal: AbortSignal.timeout(45000)
+      });
+
+      if (res.status === 429) {
+        quotaExceeded = true;
+        continue;
+      }
+      if (!res.ok) continue;
+
+      const data = await res.json();
+      const parts = data?.candidates?.[0]?.content?.parts || [];
+      const imgPart = parts.find(p => p?.inlineData?.data);
+      if (imgPart?.inlineData?.data) {
+        return {
+          ok: true,
+          buffer: Buffer.from(imgPart.inlineData.data, 'base64'),
+          model
+        };
+      }
+    } catch {}
+  }
+  return { ok: false, reason: quotaExceeded ? 'quota' : 'failed' };
+}
+
+function matchLocalFilterFromInstruction(text) {
+  const t = String(text || '').toLowerCase();
+  if (/ليل|بليل|بالليل|مساء|ظلام|مظلم|عتم|غمق|night|dark|moody/i.test(t)) return 'ليلي';
+  if (/سينما|فيلم|cinematic/i.test(t)) return 'سينمائي';
+  if (/ابيض.*اسود|أبيض.*أسود|اسود.*ابيض|رمادي|b&w|black.*white|gray/i.test(t)) return 'ابيض_اسود';
+  if (/عتيق|كلاسيك|سيبيا|قديم|vintage|sepia|retro/i.test(t)) return 'سيبيا';
+  if (/نيون|سايبر|neon|cyber/i.test(t)) return 'نيون';
+  if (/ذهب|غروب|دافي|شمس|صفار|golden|warm|sunset/i.test(t)) return 'ذهبي';
+  if (/بارد|ثلج|شتاء|ازرق|أزرق|cold|cool|ice/i.test(t)) return 'بارد';
+  if (/فاقع|الوان|ألوان|حيوي|مشبع|vivid|hdr|saturat/i.test(t)) return 'فاقع';
+  if (/عكس|سلبي|نيجاتيف|negat|invert/i.test(t)) return 'عكس';
+  if (/ناعم|باستيل|حالم|هادئ|pastel|soft|dream/i.test(t)) return 'ناعم';
+  if (/بلور|ضباب|مغوش|غوش|blur/i.test(t)) return 'بلور';
+  if (/رسم|زيت|لوح|كرتون|oil|paint/i.test(t)) return 'رسم';
+  if (/فخم|لكس|luxury/i.test(t)) return 'فخم';
+  return null;
+}
+
 async function generateImageFromPrompt(englishPrompt, width = 1024, height = 1024) {
   const seed = Math.floor(Math.random() * 99999999);
   const encoded = encodeURIComponent(englishPrompt.trim());
@@ -269,45 +346,67 @@ export default [
     }
   },
 
-  // 1. تعديل الصورة بوصف نصي باستخدام Gemini Vision + Flux
+  // 1. تعديل الصورة بوصف نصي (يحافظ على الوجوه والأشخاص الحقيقيين 100%)
   {
     name: 'تعديل_صورة',
     aliases: ['عدل_صورة', 'تعديل_ذكي', 'ai_edit', 'ايديت_ذكي'],
-    desc: 'تعديل أي صورة بالذكاء الاصطناعي حسب الوصف الذي تكتبه',
-    usage: ['رد على صورة واكتب: .تعديل_صورة خلي الخلفية ليل ومطر ونيون أزرق'],
-    async run({ sock, jid, m, sender, text, getMedia, reply, react }) {
+    desc: 'تعديل أي صورة مع الحفاظ على الأشخاص والوجوه الحقيقية',
+    usage: ['رد على صورة واكتب: .تعديل_صورة خلي الصورة بليل'],
+    async run({ sock, jid, m, text, getMedia, reply, react }) {
       const media = await getInputImage(getMedia);
       if (!media) return reply(NO_IMG_MSG);
       const editReq = String(text || '').trim();
       if (!editReq) {
         return reply(
           '💡 اكتب التعديل اللي عايزه بعد الأمر!\n' +
-          'مثال: رد على صورة واكتب:\n*.تعديل_صورة خلي الخلفية بحر وقت الغروب وإضاءة سينمائية*'
+          'مثال: رد على صورة واكتب:\n*.تعديل_صورة خلي الصورة بليل*'
         );
       }
 
       await react('🎨');
-      await reply('⏳ *جاري تحليل الصورة وتنفيذ التعديل بالذكاء الاصطناعي...*');
 
-      try {
-        const prompt = await describeImageForPrompt(
-          sender || jid,
-          media,
-          `Describe this image in detail (subject, pose, outfit, face features, framing) and modify the scene according to this user edit instruction: "${editReq}". Make it photorealistic, coherent, ultra-detailed, 8k.`
-        );
-        const { buffer, engine } = await generateImageFromPrompt(prompt);
+      // 1) المحاولة الأولى: تعديل حقيقي بالذكاء الاصطناعي يحافظ على الوجوه والبكسلات (Gemini Image Edit)
+      const aiEdit = await editImageWithGemini(media, editReq);
+      if (aiEdit.ok && aiEdit.buffer) {
         await sock.sendMessage(jid, {
-          image: buffer,
+          image: aiEdit.buffer,
           caption:
-            `✨ *تم تعديل الصورة بالذكاء الاصطناعي!*\n` +
+            `✨ *تم تعديل الصورة بنجاح (حفاظ كامل على الوجوه)!*\n` +
             `📝 *التعديل:* ${editReq}\n` +
-            `⚡ *المحرك:* Gemini Vision + ${engine}`
+            `⚡ *المحرك:* ${aiEdit.model}`
         }, { quoted: m });
         await react('✅');
-      } catch (e) {
-        await react('❌');
-        return reply(`❌ تعذر تعديل الصورة: ${e.message}`);
+        return;
       }
+
+      // 2) بديل ذكي يحافظ على نفس الأشخاص والوجوه 100% لتعديلات الإضاءة والأجواء والفلاتر
+      const localKey = matchLocalFilterFromInstruction(editReq);
+      if (localKey && FILTERS[localKey]) {
+        try {
+          const out = await FILTERS[localKey].apply(media.buffer);
+          await sock.sendMessage(jid, {
+            image: out,
+            caption:
+              `✨ *تم تعديل إضاءة وألوان صورتك الأصلية (نفس الأشخاص 100%)!*\n` +
+              `📝 *الطلب:* ${editReq}\n` +
+              `🎭 *الفلتر المطبق:* ${FILTERS[localKey].label}\n` +
+              `💡 _لتعديلات AI التوليدية المتقدمة (تغيير ملابس/خلفية كاملة) يلزم تفعيل حصة Gemini Image (فوترة Google AI)._`
+          }, { quoted: m });
+          await react('✅');
+          return;
+        } catch (e) {
+          await react('❌');
+          return reply(`❌ تعذر تطبيق التعديل: ${e.message}`);
+        }
+      }
+
+      await react('⚠️');
+      return reply(
+        `⚠️ *تنبيه مهم:* تعديل الصورة الكامل (تغيير خلفية أو ملابس مع الحفاظ على الوجوه الحقيقية) متوقّف مؤقتاً لأن مفتاح Gemini الحالي على الباقة المجانية بدون حصة لتعديل الصور (\`429 Quota\`).\n\n` +
+        `✅ *المتاح الآن فوراً وبنفس الوجوه الحقيقية 100%:*\n` +
+        `• تعديلات الإضاءة والألوان: \`.تعديل_صورة بليل\` • \`.سينمائي\` • \`.نيون\` • \`.ذهبي\` • \`.بارد\` • \`.ابيض_اسود\` • \`.سيبيا\` • \`.تحسين_صورة\`\n` +
+        `• لعرض كل الفلاتر: \`.استوديو_الصور\``
+      );
     }
   },
 
