@@ -8,6 +8,75 @@ import { numOf, execGroupParticipantAction, getEgyptNow, resolvePhone } from '..
 import { clearMeta } from '../../handler.js';
 import { downloadMediaMessage } from '@whiskeysockets/baileys';
 
+async function runBotScanOrClean({ sock, jid, g, args, target, isBotAdmin, reply, react }, forceKick = false) {
+  await react('🤖');
+  const isKickMode = forceKick || ['طرد', 'kick', 'حذف'].includes((args?.[0] || '').toLowerCase());
+  try {
+    const meta = await sock.groupMetadata(jid);
+    const { activeSubBots } = await import('../../lib/subbot_server.js');
+    const safeNums = new Set([
+      numOf(sock.user?.id || ''),
+      numOf(sock.user?.lid || ''),
+      numOf(config.botNumber || ''),
+      ...(config.owners || []).map(numOf),
+      ...(config.coOwners || []).map(numOf),
+      ...(db.settings?.owners || []).map(numOf),
+      ...[...activeSubBots.keys()].map(numOf)
+    ].filter(Boolean));
+
+    const detected = g?.detectedBots || {};
+    const matches = [];
+    for (const p of (meta.participants || [])) {
+      const pn = numOf(p.phoneNumber || resolvePhone(p.id) || p.id);
+      const pidNum = numOf(p.id);
+      if (p.admin || safeNums.has(pn) || safeNums.has(pidNum)) continue;
+      const info = detected[pn] || detected[pidNum];
+      const isTargeted = target && (numOf(resolvePhone(target) || target) === pn || numOf(target) === pidNum);
+      if (info || isTargeted) {
+        matches.push({
+          id: p.id,
+          num: pn || pidNum,
+          count: info?.count || 0,
+          reasons: isTargeted ? ['تحديد يدوي من المشرف'] : (info?.reasons || ['نشاط آلي'])
+        });
+      }
+    }
+
+    if (!matches.length) {
+      return reply('🤖 *فحص المجموعة:* لم يتم رصد أي بوتات خارجية نشطة ببصمة رسائل آلية حتى الآن (تم استثناء المشرفين والبوتات التابعة).\n💡 *تلميح:* يمكنك تحديد بوت يدوياً بالأمر `.تصفية_بوتات @منشن`.');
+    }
+
+    if (!isKickMode) {
+      const lines = matches.map((b, i) => `│ ${i + 1}. @${b.num} (${b.count} رصد — ${b.reasons.join('، ')})`).join('\n');
+      return reply(`╭━━━〔 🤖 *بوتات خارجية مرصودة (${matches.length})* 〕━━━╮\n│\n${lines}\n│\n│ 💡 لطردهم اكتب: \`.تصفية_بوتات\`\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`, matches.map(b => b.id));
+    }
+
+    if (!isBotAdmin) {
+      return reply('⚠️ يرجى ترقية البوت إلى مشرف أولاً ليتمكن من طرد البوتات المرصودة.');
+    }
+
+    let kicked = 0;
+    const kickedList = [];
+    for (const b of matches) {
+      const res = await execGroupParticipantAction(sock, jid, b.id, 'remove', null, meta);
+      if (res.ok) {
+        kicked++;
+        kickedList.push(`@${b.num}`);
+        if (g?.detectedBots) {
+          delete g.detectedBots[b.num];
+          delete g.detectedBots[numOf(b.id)];
+        }
+      }
+      await new Promise(r => setTimeout(r, 250));
+    }
+    saveNow();
+    clearMeta(jid);
+    return reply(`🧹 *تمت تصفية البوتات بنجاح!*\n🤖 مرصود: *${matches.length}* | 👢 تم طرد: *${kicked}*\n${kickedList.length ? kickedList.join(' • ') : ''}`, matches.map(b => b.id));
+  } catch (e) {
+    return reply(`❌ خطأ أثناء فحص/تصفية البوتات: ${e.message}`);
+  }
+}
+
 export default [
   {
     name: 'طرد',
@@ -323,87 +392,25 @@ export default [
 
   {
     name: 'كشف_بوتات',
-    aliases: ['detectbots', 'تصفية_بوتات', 'تصفية_البوتات', 'تصفيه_بوتات', 'تصفيه_البوتات', 'طرد_بوتات', 'cleanbots'],
-    desc: 'كشف وتصفية البوتات الأخرى الحقيقية في المجموعة (بصمة Baileys + الردود الآلية) — للمشرفين',
+    aliases: ['detectbots'],
+    desc: 'كشف البوتات الأخرى الحقيقية في المجموعة (بصمة Baileys + الردود الآلية) — للمشرفين',
     usage: ['.كشف_بوتات', '.تصفية_بوتات', '.تصفية_بوتات @منشن'],
     admin: true,
     group: true,
-    async run({ sock, jid, m, g, cmd, args, target, isBotAdmin, reply, react }) {
-      await react('🤖');
-      const rawTxt = String(
-        m?.message?.conversation ||
-        m?.message?.extendedTextMessage?.text ||
-        ''
-      ).trim().toLowerCase();
-      const typedCmd = rawTxt.replace(/^[./!#]+/, '').split(/\s+/)[0] || '';
-      const isKickMode =
-        /تصفية|تصفيه|طرد|clean/.test(typedCmd) ||
-        /تصفية|طرد|clean/.test(cmd?.name || '') ||
-        ['طرد', 'kick', 'حذف'].includes((args[0] || '').toLowerCase());
-      try {
-        const meta = await sock.groupMetadata(jid);
-        const { activeSubBots } = await import('../../lib/subbot_server.js');
-        const safeNums = new Set([
-          numOf(sock.user?.id || ''),
-          numOf(sock.user?.lid || ''),
-          numOf(config.botNumber || ''),
-          ...(config.owners || []).map(numOf),
-          ...(config.coOwners || []).map(numOf),
-          ...(db.settings?.owners || []).map(numOf),
-          ...[...activeSubBots.keys()].map(numOf)
-        ].filter(Boolean));
+    async run(ctx) {
+      return runBotScanOrClean(ctx, false);
+    }
+  },
 
-        const detected = g?.detectedBots || {};
-        const matches = [];
-        for (const p of (meta.participants || [])) {
-          const pn = numOf(p.phoneNumber || resolvePhone(p.id) || p.id);
-          const pidNum = numOf(p.id);
-          if (p.admin || safeNums.has(pn) || safeNums.has(pidNum)) continue;
-          const info = detected[pn] || detected[pidNum];
-          const isTargeted = target && (numOf(resolvePhone(target) || target) === pn || numOf(target) === pidNum);
-          if (info || isTargeted) {
-            matches.push({
-              id: p.id,
-              num: pn || pidNum,
-              count: info?.count || 0,
-              reasons: isTargeted ? ['تحديد يدوي من المشرف'] : (info?.reasons || ['نشاط آلي'])
-            });
-          }
-        }
-
-        if (!matches.length) {
-          return reply('🤖 *فحص المجموعة:* لم يتم رصد أي بوتات خارجية نشطة ببصمة رسائل آلية حتى الآن (تم استثناء المشرفين والبوتات التابعة).\n💡 *تلميح:* يمكنك تحديد بوت يدوياً بالأمر `.تصفية_بوتات @منشن`.');
-        }
-
-        if (!isKickMode) {
-          const lines = matches.map((b, i) => `│ ${i + 1}. @${b.num} (${b.count} رصد — ${b.reasons.join('، ')})`).join('\n');
-          return reply(`╭━━━〔 🤖 *بوتات خارجية مرصودة (${matches.length})* 〕━━━╮\n│\n${lines}\n│\n│ 💡 لطردهم اكتب: \`.تصفية_بوتات\`\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`, matches.map(b => b.id));
-        }
-
-        if (!isBotAdmin) {
-          return reply('⚠️ يرجى ترقية البوت إلى مشرف أولاً ليتمكن من طرد البوتات المرصودة.');
-        }
-
-        let kicked = 0;
-        const kickedList = [];
-        for (const b of matches) {
-          const res = await execGroupParticipantAction(sock, jid, b.id, 'remove', null, meta);
-          if (res.ok) {
-            kicked++;
-            kickedList.push(`@${b.num}`);
-            if (g?.detectedBots) {
-              delete g.detectedBots[b.num];
-              delete g.detectedBots[numOf(b.id)];
-            }
-          }
-          await new Promise(r => setTimeout(r, 250));
-        }
-        saveNow();
-        clearMeta(jid);
-        return reply(`🧹 *تمت تصفية البوتات بنجاح!*\n🤖 مرصود: *${matches.length}* | 👢 تم طرد: *${kicked}*\n${kickedList.length ? kickedList.join(' • ') : ''}`, matches.map(b => b.id));
-      } catch (e) {
-        return reply(`❌ خطأ أثناء فحص/تصفية البوتات: ${e.message}`);
-      }
+  {
+    name: 'تصفية_بوتات',
+    aliases: ['تصفية_البوتات', 'تصفيه_بوتات', 'تصفيه_البوتات', 'طرد_بوتات', 'cleanbots'],
+    desc: 'طرد وتصفية البوتات الأخرى المرصودة في المجموعة تلقائياً أو بالمنشن — للمشرفين',
+    usage: ['.تصفية_بوتات', '.تصفية_بوتات @منشن'],
+    admin: true,
+    group: true,
+    async run(ctx) {
+      return runBotScanOrClean(ctx, true);
     }
   },
 
