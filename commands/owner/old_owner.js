@@ -59,13 +59,14 @@ export default [
     aliases: ['قفل_فنش', 'فتح_فنش', 'تحكم_الزرف'],
     desc: 'فتح أو قفل أمر .فنش للمشرفين في جميع الجروبات (للمطور الأساسي فقط)',
     owner: true,
-    async run({ args, cmd, reply, react }) {
+    async run({ args, cmd, usedCmd, reply, react }) {
       const a = String(args[0] || '').toLowerCase();
+      const typed = String(usedCmd || cmd?.name || '').toLowerCase();
       let val = null;
       if (['تشغيل', 'تفعيل', 'فتح', 'on', 'open', '1'].includes(a)) val = true;
       else if (['ايقاف', 'إيقاف', 'قفل', 'تعطيل', 'off', 'close', '0'].includes(a)) val = false;
-      else if (cmd?.name === 'فتح_فنش') val = true;
-      else if (cmd?.name === 'قفل_فنش') val = false;
+      else if (typed === 'فتح_فنش') val = true;
+      else if (typed === 'قفل_فنش') val = false;
 
       if (val === null) {
         return reply(

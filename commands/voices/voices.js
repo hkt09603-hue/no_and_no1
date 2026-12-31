@@ -41,13 +41,13 @@ export default [
     aliases: ['تضخيم', 'سريع', 'بطيء', 'روبوت'],
     desc: 'تطبيق تأثيرات صوتية حقيقية (تضخيم / سريع / بطيء / روبوت) على الفويس عبر FFmpeg',
     usage: ['رد على أي فويس واكتب: .تضخيم أو .سريع أو .بطيء أو .روبوت'],
-    async run({ sock, jid, m, text, cmd, getMedia, reply }) {
+    async run({ sock, jid, m, text, cmd, usedCmd, getMedia, reply }) {
       const media = await getMedia(['audioMessage']).catch(() => null);
       if (!media?.buffer) {
         return reply('🎙️ *رد على رسالة صوتية أو فويس* ثم اكتب أحد المؤثرات:\n• `.تضخيم` (صوت عميق وفخم)\n• `.سريع` (تسريع الصوت)\n• `.بطيء` (تبطيء سينمائي)\n• `.روبوت` (تأثير روبوت وصدى)');
       }
 
-      const mode = (text || cmd?.name || 'روبوت').toLowerCase();
+      const mode = String(text || usedCmd || cmd?.name || 'روبوت').toLowerCase();
       let filter = 'aecho=0.8:0.88:40:0.4';
       let label = 'صدى وروبوت 🤖';
       if (mode.includes('تضخيم') || mode.includes('عميق')) {

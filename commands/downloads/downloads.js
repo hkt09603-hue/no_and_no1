@@ -353,11 +353,11 @@ export default [
     aliases: ['فيلم_تحميل', 'تحميل_مسلسل', 'movie_dl', 'series_dl'],
     desc: 'بحث وتحميل فيديو الفيلم/المسلسل (حتى حد واتساب 85MB) أو جلب روابط التحميل المباشر والمشاهدة',
     usage: ['.تحميل_فيلم Night of the Living Dead', '.تحميل_مسلسل Breaking Bad'],
-    async run({ sock, jid, m, text, cmd, reply, react }) {
+    async run({ sock, jid, m, text, cmd, usedCmd, reply, react }) {
       if (!text) return reply('🎬 اكتب اسم الفيلم أو المسلسل:\nمثال: `.تحميل_فيلم Inception` أو `.تحميل_مسلسل Breaking Bad`');
       await react('🎬');
       const q = text.trim();
-      const isSeries = (cmd?.name || '').includes('مسلسل');
+      const isSeries = String(usedCmd || cmd?.name || '').includes('مسلسل');
       try {
         // 1. محاولة جلب ملف فيديو MP4 مباشر من Archive.org (أقل من 80MB لإرساله على واتساب)
         let sentVideo = false;

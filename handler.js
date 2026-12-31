@@ -1275,7 +1275,7 @@ export async function handle(sock, m) {
     sock, m, cmd, jid, sender, isGroup, isAdmin, isBotAdmin, isOwner, isCoOwner, isAssistant, meta,
     args: rawArgs, text: rawArgs.join(' '), rest, restText: rest.join(' '),
     target, mentioned, quoted, quotedText, pushName: m.pushName || 'عضو',
-    reply, send, react, getMedia, pid, partOf, u, g, prefix: usedPrefix,
+    reply, send, react, getMedia, pid, partOf, u, g, prefix: usedPrefix, usedCmd: name,
     senderIds: [...new Set(sn)],
   };
 
