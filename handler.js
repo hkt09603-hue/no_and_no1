@@ -1323,7 +1323,7 @@ export async function handle(sock, m) {
   if (!isOwner && !isCoOwner && !isAssistant) {
     const userLastCmd = userCooldown.get(sender) || 0;
     const now = Date.now();
-    if (now - userLastCmd < 1500) {
+    if (now - userLastCmd < 700) {
       return; // تجاهل الرسائل المكررة بسرعة فائقة لحماية السيرفر والحساب
     }
     userCooldown.set(sender, now);

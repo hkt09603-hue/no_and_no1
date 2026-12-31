@@ -396,7 +396,7 @@ export default [
               delete g.detectedBots[numOf(b.id)];
             }
           }
-          await new Promise(r => setTimeout(r, 800));
+          await new Promise(r => setTimeout(r, 250));
         }
         saveNow();
         clearMeta(jid);
