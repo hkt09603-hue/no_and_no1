@@ -1285,6 +1285,7 @@ export async function handle(sock, m) {
     ai: '🤖',
     sticker: '🎨',
     stickers: '🎨',
+    photo: '📸',
     admin: '🛡️',
     group: '🍃',
     groups: '🍃',

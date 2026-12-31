@@ -1,0 +1,589 @@
+// ══════════════════════════════════════════════════════════════
+// 🎨📸 NO & NO — قسم تعديل الصور والفلاتر بالذكاء الاصطناعي (AI Photo Studio)
+// تعديل ذكي بـ Gemini Vision + Flux AI | فلاتر فورية حقيقية بـ Sharp
+// ══════════════════════════════════════════════════════════════
+
+import sharp from 'sharp';
+import { queryMultimodalAI } from '../../lib/no_ai_engine.js';
+
+const NO_IMG_MSG =
+  '📸 *ابعت صورة أو اعمل رد (Reply) على صورة* مع الأمر!\n' +
+  '💡 مثال: رد على أي صورة واكتب: *.فلتر سينمائي* أو *.تعديل_صورة خلي الخلفية ليل ومطر*';
+
+async function getInputImage(getMedia) {
+  const media = await getMedia(['imageMessage', 'stickerMessage']);
+  if (!media || !media.buffer) return null;
+  return media;
+}
+
+async function generateImageFromPrompt(englishPrompt, width = 1024, height = 1024) {
+  const seed = Math.floor(Math.random() * 99999999);
+  const encoded = encodeURIComponent(englishPrompt.trim());
+
+  const models = ['flux', 'turbo'];
+  for (const model of models) {
+    try {
+      const url = `https://image.pollinations.ai/prompt/${encoded}?model=${model}&width=${width}&height=${height}&nologo=true&seed=${seed}`;
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        signal: AbortSignal.timeout(40000)
+      });
+      if (res.ok) {
+        const buf = Buffer.from(await res.arrayBuffer());
+        if (buf.length > 5000) {
+          return { buffer: buf, engine: model === 'flux' ? 'Flux Ultra-HD' : 'Turbo Fast AI' };
+        }
+      }
+    } catch {}
+  }
+  throw new Error('تعذر توليد الصورة المعدّلة حالياً، جرب مرة أخرى بعد ثوانٍ.');
+}
+
+async function describeImageForPrompt(userId, media, instruction) {
+  const res = await queryMultimodalAI(userId, instruction, media, {
+    systemOverride:
+      'You are an expert AI image-to-image prompt engineer for Flux and Midjourney. ' +
+      'Carefully inspect the attached image and output ONLY a single detailed English image generation prompt (no Arabic, no intro, no quotes, no markdown). ' +
+      'Preserve the subject identity, pose, clothing, framing, and key visual details accurately while applying the requested transformation/edit.',
+    historyOverride: [],
+    saveHistory: false
+  });
+  if (res?.error || !res?.text) {
+    throw new Error(res?.error || 'تعذر تحليل الصورة بالذكاء الاصطناعي حالياً.');
+  }
+  return String(res.text)
+    .replace(/^(here is|prompt|image prompt|result):?\s*/i, '')
+    .replace(/^["'`]+|["'`]+$/g, '')
+    .trim();
+}
+
+const FILTERS = {
+  سينمائي: {
+    label: '🎬 سينمائي (Cinematic)',
+    apply: (buf) =>
+      sharp(buf)
+        .modulate({ brightness: 0.96, saturation: 1.18 })
+        .linear(1.18, -14)
+        .tint({ r: 245, g: 235, b: 220 })
+        .sharpen(1.2)
+        .jpeg({ quality: 92 })
+        .toBuffer()
+  },
+  ابيض_اسود: {
+    label: '🖤 أبيض وأسود (B&W Dramatic)',
+    apply: (buf) =>
+      sharp(buf)
+        .grayscale()
+        .normalize()
+        .linear(1.25, -18)
+        .sharpen(1.1)
+        .jpeg({ quality: 92 })
+        .toBuffer()
+  },
+  رمادي: {
+    label: '🖤 أبيض وأسود ناعم',
+    apply: (buf) =>
+      sharp(buf).grayscale().modulate({ brightness: 1.03 }).jpeg({ quality: 92 }).toBuffer()
+  },
+  سيبيا: {
+    label: '📜 كلاسيك عتيق (Sepia Vintage)',
+    apply: (buf) =>
+      sharp(buf)
+        .grayscale()
+        .tint({ r: 214, g: 175, b: 120 })
+        .modulate({ brightness: 1.02 })
+        .linear(1.08, -6)
+        .jpeg({ quality: 92 })
+        .toBuffer()
+  },
+  نيون: {
+    label: '⚡ نيون سايبربانك (Neon Cyber)',
+    apply: (buf) =>
+      sharp(buf)
+        .modulate({ brightness: 1.02, saturation: 1.75, hue: 25 })
+        .linear(1.2, -12)
+        .tint({ r: 205, g: 175, b: 255 })
+        .sharpen(1.4)
+        .jpeg({ quality: 92 })
+        .toBuffer()
+  },
+  ذهبي: {
+    label: '🌅 دافي ذهبي (Golden Hour)',
+    apply: (buf) =>
+      sharp(buf)
+        .modulate({ brightness: 1.06, saturation: 1.28 })
+        .tint({ r: 255, g: 220, b: 170 })
+        .sharpen(0.8)
+        .jpeg({ quality: 92 })
+        .toBuffer()
+  },
+  بارد: {
+    label: '❄️ بارد ثلجي (Ice Cool)',
+    apply: (buf) =>
+      sharp(buf)
+        .modulate({ brightness: 1.02, saturation: 0.92 })
+        .tint({ r: 195, g: 222, b: 255 })
+        .linear(1.08, -5)
+        .jpeg({ quality: 92 })
+        .toBuffer()
+  },
+  ليلي: {
+    label: '🌙 ليلي مظلم (Moody Dark)',
+    apply: (buf) =>
+      sharp(buf)
+        .modulate({ brightness: 0.72, saturation: 0.85 })
+        .linear(1.22, -15)
+        .tint({ r: 190, g: 200, b: 225 })
+        .jpeg({ quality: 92 })
+        .toBuffer()
+  },
+  فاقع: {
+    label: '🌈 ألوان فاقعة (Vivid HDR)',
+    apply: (buf) =>
+      sharp(buf)
+        .normalize()
+        .modulate({ brightness: 1.04, saturation: 1.6 })
+        .sharpen(1.5)
+        .jpeg({ quality: 92 })
+        .toBuffer()
+  },
+  عكس: {
+    label: '🔄 عكس الألوان (Negative)',
+    apply: (buf) => sharp(buf).negate({ alpha: false }).jpeg({ quality: 92 }).toBuffer()
+  },
+  ناعم: {
+    label: '🌸 باستيل ناعم (Soft Dreamy)',
+    apply: (buf) =>
+      sharp(buf)
+        .modulate({ brightness: 1.12, saturation: 0.82 })
+        .gamma(1.15)
+        .blur(0.7)
+        .jpeg({ quality: 92 })
+        .toBuffer()
+  },
+  بلور: {
+    label: '💧 ضبابي (Blur)',
+    apply: (buf) => sharp(buf).blur(8).jpeg({ quality: 92 }).toBuffer()
+  },
+  رسم: {
+    label: '✏️ رسم زيتي ناعم (Painterly)',
+    apply: (buf) =>
+      sharp(buf)
+        .median(5)
+        .modulate({ saturation: 1.45, brightness: 1.03 })
+        .sharpen(2.2)
+        .jpeg({ quality: 92 })
+        .toBuffer()
+  },
+  فخم: {
+    label: '👑 فخم غامق (Dark Luxury)',
+    apply: (buf) =>
+      sharp(buf)
+        .modulate({ brightness: 0.88, saturation: 0.78 })
+        .linear(1.28, -22)
+        .sharpen(1.4)
+        .jpeg({ quality: 94 })
+        .toBuffer()
+  }
+};
+
+const FILTER_ALIASES = {
+  cinematic: 'سينمائي',
+  'أبيض_وأسود': 'ابيض_اسود',
+  bw: 'ابيض_اسود',
+  gray: 'رمادي',
+  grey: 'رمادي',
+  classic: 'سيبيا',
+  vintage: 'سيبيا',
+  عتيق: 'سيبيا',
+  كلاسيك: 'سيبيا',
+  sepia: 'سيبيا',
+  neon: 'نيون',
+  سايبر: 'نيون',
+  cyber: 'نيون',
+  warm: 'ذهبي',
+  دافي: 'ذهبي',
+  gold: 'ذهبي',
+  cold: 'بارد',
+  ثلجي: 'بارد',
+  ice: 'بارد',
+  dark: 'ليلي',
+  مظلم: 'ليلي',
+  vivid: 'فاقع',
+  hdr: 'فاقع',
+  الوان: 'فاقع',
+  negate: 'عكس',
+  negative: 'عكس',
+  سلبي: 'عكس',
+  pastel: 'ناعم',
+  باستيل: 'ناعم',
+  blur: 'بلور',
+  ضبابي: 'بلور',
+  oil: 'رسم',
+  كرتوني: 'رسم',
+  luxury: 'فخم',
+  تعتيم: 'فخم'
+};
+
+function resolveFilterKey(raw) {
+  const k = String(raw || '').trim().toLowerCase().replace(/\s+/g, '_');
+  if (FILTERS[k]) return k;
+  if (FILTER_ALIASES[k]) return FILTER_ALIASES[k];
+  return null;
+}
+
+export default [
+  // 0. قائمة قسم تعديل الصور والفلاتر
+  {
+    name: 'استوديو_الصور',
+    aliases: ['اوامر_الصور', 'تعديل_صور', 'فلاتر_ذكية', 'photo_studio'],
+    desc: 'عرض جميع أوامر قسم تعديل الصور والفلاتر بالذكاء الاصطناعي',
+    usage: ['.استوديو_الصور'],
+    async run({ reply }) {
+      const filterNames = Object.keys(FILTERS).map(f => `\`${f}\``).join(' • ');
+      return reply(
+        `╭━━━〔 🎨 *استوديو تعديل الصور والفلاتر AI* 〕━━━╮\n` +
+        `│\n` +
+        `│ 🤖 *أوامر الذكاء الاصطناعي:*\n` +
+        `│ • *.تعديل_صورة <وصف التعديل>* — تعديل الصورة بالكلام\n` +
+        `│ • *.تحويل_انمي* — تحويل صورتك لرسم أنمي\n` +
+        `│ • *.تحويل_كرتون* — تحويل صورتك لستايل 3D بيكسار\n` +
+        `│ • *.وصف_صورة* — استخراج وصف وبرومبت AI للصورة\n` +
+        `│\n` +
+        `│ ✨ *تحسين وتعديل فوري (HD):*\n` +
+        `│ • *.تحسين_صورة* — رفع الجودة والوضوح والإضاءة\n` +
+        `│ • *.حدة* — زيادة حدة وتفاصيل الصورة\n` +
+        `│ • *.مراية* — عكس الصورة أفقياً\n` +
+        `│ • *.تدوير <90/180/270>* — لف الصورة\n` +
+        `│\n` +
+        `│ 🎭 *الفلاتر الجاهزة السريعة:*\n` +
+        `│ • *.فلتر <الاسم>* — تطبيق أي فلتر فوري\n` +
+        `│ • *.سينمائي* | *.ابيض_اسود* | *.سيبيا* | *.نيون* | *.بلور*\n` +
+        `│\n` +
+        `│ 🎨 *أسماء الفلاتر المتاحة:*\n` +
+        `│ ${filterNames}\n` +
+        `│\n` +
+        `╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯\n` +
+        `💡 _ابعت أي صورة أو اعمل رد عليها مع الأمر._`
+      );
+    }
+  },
+
+  // 1. تعديل الصورة بوصف نصي باستخدام Gemini Vision + Flux
+  {
+    name: 'تعديل_صورة',
+    aliases: ['عدل_صورة', 'تعديل_ذكي', 'ai_edit', 'ايديت_ذكي'],
+    desc: 'تعديل أي صورة بالذكاء الاصطناعي حسب الوصف الذي تكتبه',
+    usage: ['رد على صورة واكتب: .تعديل_صورة خلي الخلفية ليل ومطر ونيون أزرق'],
+    async run({ sock, jid, m, sender, text, getMedia, reply, react }) {
+      const media = await getInputImage(getMedia);
+      if (!media) return reply(NO_IMG_MSG);
+      const editReq = String(text || '').trim();
+      if (!editReq) {
+        return reply(
+          '💡 اكتب التعديل اللي عايزه بعد الأمر!\n' +
+          'مثال: رد على صورة واكتب:\n*.تعديل_صورة خلي الخلفية بحر وقت الغروب وإضاءة سينمائية*'
+        );
+      }
+
+      await react('🎨');
+      await reply('⏳ *جاري تحليل الصورة وتنفيذ التعديل بالذكاء الاصطناعي...*');
+
+      try {
+        const prompt = await describeImageForPrompt(
+          sender || jid,
+          media,
+          `Describe this image in detail (subject, pose, outfit, face features, framing) and modify the scene according to this user edit instruction: "${editReq}". Make it photorealistic, coherent, ultra-detailed, 8k.`
+        );
+        const { buffer, engine } = await generateImageFromPrompt(prompt);
+        await sock.sendMessage(jid, {
+          image: buffer,
+          caption:
+            `✨ *تم تعديل الصورة بالذكاء الاصطناعي!*\n` +
+            `📝 *التعديل:* ${editReq}\n` +
+            `⚡ *المحرك:* Gemini Vision + ${engine}`
+        }, { quoted: m });
+        await react('✅');
+      } catch (e) {
+        await react('❌');
+        return reply(`❌ تعذر تعديل الصورة: ${e.message}`);
+      }
+    }
+  },
+
+  // 2. تحويل الصورة لأنمي بالذكاء الاصطناعي
+  {
+    name: 'تحويل_انمي',
+    aliases: ['لانمي', 'صورة_انمي', 'to_anime', 'فلتر_انمي'],
+    desc: 'تحويل أي صورة إلى ستايل أنمي ياباني فاخر بالذكاء الاصطناعي',
+    usage: ['رد على صورة واكتب: .تحويل_انمي'],
+    async run({ sock, jid, m, sender, text, getMedia, reply, react }) {
+      const media = await getInputImage(getMedia);
+      if (!media) return reply(NO_IMG_MSG);
+
+      await react('🌸');
+      await reply('⏳ *جاري تحويل الصورة إلى أنمي بالذكاء الاصطناعي...*');
+
+      try {
+        const extra = text ? ` Extra style request: ${text}.` : '';
+        const prompt = await describeImageForPrompt(
+          sender || jid,
+          media,
+          `Recreate this exact image as a stunning high-budget Japanese anime illustration (Makoto Shinkai aesthetic, clean crisp lineart, vibrant cinematic lighting, expressive anime eyes, rich detailed background). Keep the subject's hair, outfit, pose, and composition.${extra}`
+        );
+        const { buffer, engine } = await generateImageFromPrompt(prompt);
+        await sock.sendMessage(jid, {
+          image: buffer,
+          caption: `🌸 *تم تحويل صورتك إلى أنمي!*\n⚡ *المحرك:* Gemini Vision + ${engine}`
+        }, { quoted: m });
+        await react('✨');
+      } catch (e) {
+        await react('❌');
+        return reply(`❌ تعذر التحويل لأنمي: ${e.message}`);
+      }
+    }
+  },
+
+  // 3. تحويل الصورة لكرتون 3D بيكسار بالذكاء الاصطناعي
+  {
+    name: 'تحويل_كرتون',
+    aliases: ['لكرتون', 'بيكسار', 'to_cartoon', 'فلتر_كرتون'],
+    desc: 'تحويل أي صورة إلى ستايل كرتون 3D (Pixar / Disney) بالذكاء الاصطناعي',
+    usage: ['رد على صورة واكتب: .تحويل_كرتون'],
+    async run({ sock, jid, m, sender, text, getMedia, reply, react }) {
+      const media = await getInputImage(getMedia);
+      if (!media) return reply(NO_IMG_MSG);
+
+      await react('🧸');
+      await reply('⏳ *جاري تحويل الصورة إلى ستايل كرتون 3D بيكسار...*');
+
+      try {
+        const extra = text ? ` Extra style request: ${text}.` : '';
+        const prompt = await describeImageForPrompt(
+          sender || jid,
+          media,
+          `Recreate this exact image as a high-quality 3D Pixar / Disney animated movie render (soft global illumination, expressive stylized features, smooth textures, vibrant colorful cinematic lighting). Keep the subject's pose, hair, outfit, and framing.${extra}`
+        );
+        const { buffer, engine } = await generateImageFromPrompt(prompt);
+        await sock.sendMessage(jid, {
+          image: buffer,
+          caption: `🧸 *تم تحويل صورتك إلى ستايل 3D بيكسار!*\n⚡ *المحرك:* Gemini Vision + ${engine}`
+        }, { quoted: m });
+        await react('✨');
+      } catch (e) {
+        await react('❌');
+        return reply(`❌ تعذر التحويل لكرتون: ${e.message}`);
+      }
+    }
+  },
+
+  // 4. وصف وتحليل الصورة واستخراج برومبت AI
+  {
+    name: 'وصف_صورة',
+    aliases: ['برومبت_صورة', 'img2prompt', 'حلل_صورة'],
+    desc: 'تحليل أي صورة واستخراج وصف عربي + برومبت إنجليزي جاهز لتوليد مثلها',
+    usage: ['رد على صورة واكتب: .وصف_صورة'],
+    async run({ jid, sender, getMedia, reply, react }) {
+      const media = await getInputImage(getMedia);
+      if (!media) return reply(NO_IMG_MSG);
+
+      await react('🔍');
+      const res = await queryMultimodalAI(
+        sender || jid,
+        'حلل هذه الصورة واكتب:\n1) وصفاً دقيقاً ومختصراً بالعربية (العناصر، الإضاءة، الألوان، الجو العام).\n2) برومبت احترافي بالإنجليزية (Prompt) جاهز للنسخ لتوليد صورة مشابهة في Midjourney أو Flux.',
+        media,
+        { historyOverride: [], saveHistory: false }
+      );
+      if (res?.error) {
+        await react('❌');
+        return reply(res.error);
+      }
+      await react('✅');
+      return reply(
+        `╭━━━〔 🔍 *تحليل وبرومبت الصورة* 〕━━━╮\n\n${res.text}\n\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`
+      );
+    }
+  },
+
+  // 5. تحسين جودة الصورة HD (محلي فوري بـ Sharp)
+  {
+    name: 'تحسين_صورة',
+    aliases: ['تحسين_جودة', 'وضح_صورة', 'upscale', 'جودة_hd', 'hd_صورة'],
+    desc: 'تحسين جودة ووضوح وإضاءة وألوان الصورة تلقائياً بجودة عالية',
+    usage: ['رد على صورة واكتب: .تحسين_صورة'],
+    async run({ sock, jid, m, getMedia, reply, react }) {
+      const media = await getInputImage(getMedia);
+      if (!media) return reply(NO_IMG_MSG);
+
+      await react('✨');
+      try {
+        const meta = await sharp(media.buffer).metadata();
+        const w = meta.width || 800;
+        const h = meta.height || 800;
+        const scale = Math.min(2, 2048 / Math.max(w, h));
+        const targetW = Math.max(w, Math.round(w * scale));
+
+        const out = await sharp(media.buffer)
+          .resize({ width: targetW, withoutEnlargement: false, kernel: 'lanczos3' })
+          .normalize()
+          .modulate({ brightness: 1.03, saturation: 1.12 })
+          .sharpen({ sigma: 1.1, m1: 0.9, m2: 2.0 })
+          .jpeg({ quality: 95, mozjpeg: true })
+          .toBuffer();
+
+        await sock.sendMessage(jid, {
+          image: out,
+          caption: `✨ *تم تحسين جودة الصورة بنجاح!*\n📐 الدقة الجديدة: ${targetW}px | 🎯 وضع HD Pro`
+        }, { quoted: m });
+        await react('✅');
+      } catch (e) {
+        await react('❌');
+        return reply(`❌ تعذر تحسين الصورة: ${e.message}`);
+      }
+    }
+  },
+
+  // 6. أمر الفلاتر الموحد (.فلتر <اسم الفلتر>)
+  {
+    name: 'فلتر',
+    aliases: ['فلاتر', 'فلتر_صورة', 'filter'],
+    desc: 'تطبيق 14 فلتر احترافي فوري على أي صورة',
+    usage: ['.فلتر', '.فلتر سينمائي', '.فلتر نيون'],
+    async run({ sock, jid, m, args, getMedia, reply, react }) {
+      const key = resolveFilterKey(args?.[0]);
+      if (!key) {
+        const list = Object.entries(FILTERS)
+          .map(([k, v]) => `│ • \`.فلتر ${k}\` — ${v.label}`)
+          .join('\n');
+        return reply(
+          `╭━━━〔 🎭 *قائمة الفلاتر الجاهزة* 〕━━━╮\n│\n${list}\n│\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯\n` +
+          `💡 رد على أي صورة واكتب اسم الفلتر، مثال: *.فلتر سينمائي*`
+        );
+      }
+
+      const media = await getInputImage(getMedia);
+      if (!media) return reply(NO_IMG_MSG);
+
+      await react('🎭');
+      try {
+        const out = await FILTERS[key].apply(media.buffer);
+        await sock.sendMessage(jid, {
+          image: out,
+          caption: `✨ *تم تطبيق الفلتر:* ${FILTERS[key].label}`
+        }, { quoted: m });
+        await react('✅');
+      } catch (e) {
+        await react('❌');
+        return reply(`❌ تعذر تطبيق الفلتر: ${e.message}`);
+      }
+    }
+  },
+
+  // 7–14. أوامر فلاتر وتعديل سريعة ومباشرة
+  {
+    name: 'سينمائي',
+    aliases: ['فلتر_سينمائي'],
+    desc: 'تطبيق فلتر سينمائي احترافي على الصورة',
+    usage: ['رد على صورة واكتب: .سينمائي'],
+    async run({ sock, jid, m, getMedia, reply, react }) {
+      const media = await getInputImage(getMedia);
+      if (!media) return reply(NO_IMG_MSG);
+      await react('🎬');
+      const out = await FILTERS.سينمائي.apply(media.buffer);
+      await sock.sendMessage(jid, { image: out, caption: `✨ ${FILTERS.سينمائي.label}` }, { quoted: m });
+    }
+  },
+  {
+    name: 'ابيض_اسود',
+    aliases: ['رمادي_صورة', 'bw'],
+    desc: 'تحويل الصورة إلى أبيض وأسود درامي',
+    usage: ['رد على صورة واكتب: .ابيض_اسود'],
+    async run({ sock, jid, m, getMedia, reply, react }) {
+      const media = await getInputImage(getMedia);
+      if (!media) return reply(NO_IMG_MSG);
+      await react('🖤');
+      const out = await FILTERS.ابيض_اسود.apply(media.buffer);
+      await sock.sendMessage(jid, { image: out, caption: `✨ ${FILTERS.ابيض_اسود.label}` }, { quoted: m });
+    }
+  },
+  {
+    name: 'سيبيا',
+    aliases: ['عتيق', 'vintage'],
+    desc: 'تطبيق فلتر كلاسيكي عتيق دافئ (Sepia)',
+    usage: ['رد على صورة واكتب: .سيبيا'],
+    async run({ sock, jid, m, getMedia, reply, react }) {
+      const media = await getInputImage(getMedia);
+      if (!media) return reply(NO_IMG_MSG);
+      await react('📜');
+      const out = await FILTERS.سيبيا.apply(media.buffer);
+      await sock.sendMessage(jid, { image: out, caption: `✨ ${FILTERS.سيبيا.label}` }, { quoted: m });
+    }
+  },
+  {
+    name: 'نيون',
+    aliases: ['سايبربانك_فلتر'],
+    desc: 'تطبيق فلتر نيون سايبربانك بألوان متوهجة',
+    usage: ['رد على صورة واكتب: .نيون'],
+    async run({ sock, jid, m, getMedia, reply, react }) {
+      const media = await getInputImage(getMedia);
+      if (!media) return reply(NO_IMG_MSG);
+      await react('⚡');
+      const out = await FILTERS.نيون.apply(media.buffer);
+      await sock.sendMessage(jid, { image: out, caption: `✨ ${FILTERS.نيون.label}` }, { quoted: m });
+    }
+  },
+  {
+    name: 'بلور',
+    aliases: ['ضبابي', 'blur_img'],
+    desc: 'عمل تأثير ضبابي (Blur) بدرجة قابلة للتحديد',
+    usage: ['رد على صورة واكتب: .بلور أو .بلور 15'],
+    async run({ sock, jid, m, args, getMedia, reply, react }) {
+      const media = await getInputImage(getMedia);
+      if (!media) return reply(NO_IMG_MSG);
+      const sigma = Math.max(1, Math.min(50, Number(args?.[0]) || 8));
+      await react('💧');
+      const out = await sharp(media.buffer).blur(sigma).jpeg({ quality: 92 }).toBuffer();
+      await sock.sendMessage(jid, { image: out, caption: `💧 *تم تطبيق البلور بدرجة:* ${sigma}` }, { quoted: m });
+    }
+  },
+  {
+    name: 'حدة',
+    aliases: ['sharpen_img', 'توضيح_صورة'],
+    desc: 'زيادة حدة وتفاصيل الصورة بوضوح فائق',
+    usage: ['رد على صورة واكتب: .حدة'],
+    async run({ sock, jid, m, getMedia, reply, react }) {
+      const media = await getInputImage(getMedia);
+      if (!media) return reply(NO_IMG_MSG);
+      await react('🔎');
+      const out = await sharp(media.buffer).sharpen({ sigma: 1.8, m1: 1.2, m2: 3.0 }).jpeg({ quality: 94 }).toBuffer();
+      await sock.sendMessage(jid, { image: out, caption: '🔎 *تم زيادة حدة وتفاصيل الصورة!*' }, { quoted: m });
+    }
+  },
+  {
+    name: 'مراية',
+    aliases: ['عكس_افقي', 'mirror_img'],
+    desc: 'عكس الصورة أفقياً (Mirror Flip)',
+    usage: ['رد على صورة واكتب: .مراية'],
+    async run({ sock, jid, m, getMedia, reply, react }) {
+      const media = await getInputImage(getMedia);
+      if (!media) return reply(NO_IMG_MSG);
+      await react('🪞');
+      const out = await sharp(media.buffer).flop().jpeg({ quality: 92 }).toBuffer();
+      await sock.sendMessage(jid, { image: out, caption: '🪞 *تم عكس الصورة أفقياً!*' }, { quoted: m });
+    }
+  },
+  {
+    name: 'تدوير',
+    aliases: ['لف_صورة', 'rotate_img'],
+    desc: 'تدوير الصورة بزاوية 90 أو 180 أو 270 درجة',
+    usage: ['رد على صورة واكتب: .تدوير 90'],
+    async run({ sock, jid, m, args, getMedia, reply, react }) {
+      const media = await getInputImage(getMedia);
+      if (!media) return reply(NO_IMG_MSG);
+      const deg = Number(args?.[0]) || 90;
+      await react('🔄');
+      const out = await sharp(media.buffer).rotate(deg).jpeg({ quality: 92 }).toBuffer();
+      await sock.sendMessage(jid, { image: out, caption: `🔄 *تم تدوير الصورة بزاوية ${deg}°!*` }, { quoted: m });
+    }
+  }
+];
