@@ -36,7 +36,7 @@ async function translateEditToEnglish(userId, arabicInstruction) {
   return txt;
 }
 
-async function editImageWithFluxKontext(media, englishInstruction, { steps = 20, guidance = 2.5 } = {}) {
+async function editImageWithFluxKontext(media, englishInstruction, { steps = 28, guidance = 3.0 } = {}) {
   const hfToken = process.env.HF_TOKEN;
   if (!hfToken || hfToken.length < 10) return { ok: false, reason: 'no_token' };
 
@@ -62,7 +62,7 @@ async function editImageWithFluxKontext(media, englishInstruction, { steps = 20,
     const remotePath = upPaths?.[0];
     if (!remotePath) return { ok: false, reason: 'no_upload_path' };
 
-    const prompt = `${englishInstruction}. Keep the exact same people, faces, identities, expressions, poses, and clothing unchanged unless specifically requested to change them.`;
+    const prompt = `${englishInstruction}. Relight the people, faces, hair, and clothing naturally so the lighting, shadows, warm/cool ambient bounce light, rim light, and color grading blend seamlessly with the new environment and background. Maintain photographic realism with natural grain and depth of field. Keep the exact same people, faces, identities, expressions, poses, and clothing unchanged unless specifically requested to change them.`;
 
     const callRes = await fetch(`${HF_KONTEXT_HOST}/gradio_api/call/infer`, {
       method: 'POST',
