@@ -43,7 +43,7 @@ export default [
       if (toDemote.length) {
         await sock.groupParticipantsUpdate(jid, toDemote, 'demote').catch(() => {});
       }
-      return reply(`⚔️ *تم الانقلاب والسيطرة على الروم بالكامل يا زعيم!*\n🔒 قفلنا الشات والإعدادات وسحبنا اللينك.\n📉 اتسحب الرول من *${toDemote.length}* أدمن.`);
+      return reply(`⚔️ *تم تنفيذ السيطرة على المجموعة بالكامل.*\n🔒 تم قفل الشات والإعدادات وسحب الرابط.\n📉 تم سحب الإشراف من *${toDemote.length}* مشرف.`);
     }
   },
   {

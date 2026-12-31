@@ -84,7 +84,7 @@ export default [
       ];
       const item = flags[Math.floor(Math.random() * flags.length)];
       games.set(jid, { type: 'quiz', answers: item.a, until: Date.now() + 60000 });
-      return reply(`╭───『 🌍 خمن علم الدولة يا شبح 』───╮\n│\n│ العلم ده بتاع أنهي دولة: [ ${item.q} ] ؟\n│\n╰────────────────────────╯\n💡 اكتب الإجابة في الشات علطول خلال 60 ثانية واكسب!`);
+      return reply(`╭───『 🌍 خمن علم الدولة 』───╮\n│\n│ ما اسم الدولة صاحبة هذا العلم: [ ${item.q} ] ؟\n│\n╰────────────────────────╯\n💡 اكتب الإجابة في الشات خلال 60 ثانية للفوز!`);
     }
   },
 
@@ -193,7 +193,7 @@ export default [
       ];
       const item = players[Math.floor(Math.random() * players.length)];
       games.set(jid, { type: 'quiz', answers: item.a, until: Date.now() + 60000 });
-      return reply(`⚽ *خمن الأسطورة:* ${item.q}\n💡 اكتب اسم اللاعب في الشات يسطا!`);
+      return reply(`⚽ *خمن اللاعب:* ${item.q}\n💡 اكتب اسم اللاعب في الشات!`);
     }
   }
 ];

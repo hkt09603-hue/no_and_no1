@@ -17,7 +17,7 @@ export default [
     admin: true,
     group: true,
     async run({ sock, jid, target, partOf, meta, reply }) {
-      if (!target) return reply('⚠️ منشن اللي عاوز تشوطه أو اعمل ريبلاي عليه يسطا!');
+      if (!target) return reply('⚠️ منشن العضو أو قم بالرد على رسالته لتنفيذ الطرد.');
       const res = await execGroupParticipantAction(sock, jid, target, 'remove', partOf, meta);
       if (res.ok) {
         clearMeta(jid);
@@ -47,7 +47,7 @@ export default [
           [p.id, p.jid, p.lid, p.phoneNumber].filter(Boolean).some(id => numOf(id) === numOf(target) || id === target)
         );
         if (['admin', 'superadmin'].includes(pObj?.admin)) {
-          return reply('⚠️ ده أدمن زيك يسطا! اسحب منه الرول الأول بعدين اكتمه.');
+          return reply('⚠️ هذا العضو مشرف! قم بسحب الإشراف منه أولاً ثم كتمه.');
         }
 
         const keys = [...new Set([
@@ -208,7 +208,7 @@ export default [
       const res = await execGroupParticipantAction(sock, jid, target, 'promote', partOf, meta);
       if (res.ok) {
         clearMeta(jid);
-        return reply(`👑 *اترفع أدمن في الروم:* @${numOf(target)} — على وضعك يا دولي! 🎉`, [res.jid || target]);
+        return reply(`👑 *تمت ترقية العضو إلى مشرف:* @${numOf(target)} 🎉`, [res.jid || target]);
       }
       return reply(`❌ ${res.error}`);
     }
@@ -372,7 +372,7 @@ export default [
         }
 
         if (!isBotAdmin) {
-          return reply('⚠️ ارفع البوت رول (أدمن) الأول يا زعيم عشان يقدر يطرد البوتات المرصودة!');
+          return reply('⚠️ يرجى ترقية البوت إلى مشرف أولاً ليتمكن من طرد البوتات المرصودة.');
         }
 
         let kicked = 0;

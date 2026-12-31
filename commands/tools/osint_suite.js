@@ -142,7 +142,7 @@ export default [
     async run({ text, reply, react }) {
       const domain = cleanDomain(text);
       if (!domain || !domain.includes('.')) {
-        return reply('🛰️ اكتب الدومين يا شبح:\nمثال: `.نطاقات_فرعية github.com`');
+        return reply('🛰️ اكتب الدومين بعد الأمر:\nمثال: `.نطاقات_فرعية github.com`');
       }
       await react('🛰️');
       try {

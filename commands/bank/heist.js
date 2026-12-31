@@ -91,7 +91,7 @@ export default [
     group: true,
     async run({ u, sender, target, args, reply, react }) {
       if (!target) return reply('↩️ منشن زعيم العصابة المنافسة!\nمثال: */حرب_العصابات @شخص 500*');
-      if (numOf(target) === numOf(sender)) return reply('😅 مش هتحارب نفسك يا زعيم!');
+      if (numOf(target) === numOf(sender)) return reply('😅 لا يمكنك مبارزة نفسك!');
 
       const bet = parseInt(args.find(a => /^\d+$/.test(a))) || 500;
       if (bet < 100) return reply('❌ أقل رهان في حرب العصابات هو 100 💵.');

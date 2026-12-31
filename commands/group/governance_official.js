@@ -118,7 +118,7 @@ export default [
       }
 
       if (sub === 'اغلاق' || sub === 'إغلاق' || sub === 'close') {
-        if (!isAdmin && !isOwner) return reply('⛔ إغلاق التذاكر للمشرفين فقط يا شبح.');
+        if (!isAdmin && !isOwner) return reply('⛔ إغلاق التذاكر مخصص للمشرفين فقط.');
         const tid = parseInt(args[1], 10);
         const tk = g.tickets.find(t => t.id === tid && t.status === 'open');
         if (!tk) return reply('❌ رقم التذكرة غير موجود أو مغلق بالفعل.');

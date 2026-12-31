@@ -15,7 +15,7 @@ export default [
     async run({ args, reply, react }) {
       const name = (args[0] || '').toLowerCase().replace(/^[./!#]/, '');
       const response = args.slice(1).join(' ');
-      if (!name || !response) return reply('💡 طريقة الاستخدام:\n*/اضف_امر <الاسم> <الرد>*\nمثال: */اضف_امر مسا مساء الفل يا زعيم*');
+      if (!name || !response) return reply('💡 طريقة الاستخدام:\n*.اضف_امر <الاسم> <الرد>*\nمثال: *.اضف_امر مسا مساء الخير*');
       db.settings.customCmds ??= {};
       db.settings.customCmds[name] = response;
       save();

@@ -121,7 +121,7 @@ export default [
     aliases: ['ستيكر_صوت'],
     category: 'sticker',
     desc: 'تحويل نص إلى فويس/بصمة سريعة وإرفاقها كرد صوتي',
-    usage: ['.ملصق_صوت منور الروم يا دولي'],
+    usage: ['.ملصق_صوت أهلاً بك في المجموعة'],
     async run({ sock, jid, m, sender, text, reply, react }) {
       if (!text) return reply('🎙️ اكتب النص: `.ملصق_صوت منور الروم`');
       await react('🎙️');
@@ -526,7 +526,7 @@ export default [
       const sentences = [
         'اللي مالوش كبير يشتريله كبير',
         'الشبح مبيخافش من الضلمة',
-        'على وضعك يا دولي دايما فوق'
+        'أهلاً بك، أتمنى لك يوماً سعيداً'
       ];
       const s = sentences[randInt(0, sentences.length - 1)];
       games.set(jid, { type: 'typing', sentence: s, startedAt: Date.now(), until: Date.now() + 60000 });
@@ -705,8 +705,8 @@ export default [
     async run({ u, reply }) {
       const quotes = [
         '🔥 مفيش مستحيل على واحد صاحي وعارف هو عاوز إيه — كمّل يا وحش!',
-        '⚡ التعب بيروح والإنجاز بيفضل، شد حيلك يا دولي!',
-        '👑 على وضعك دايماً — كل وقعة بتقويك للضربة الجاية!'
+        '⚡ التعب يزول والإنجاز يبقى، واصل التقدم!',
+        '👑 كل تحدٍ يقوّيك ويجعلك أقرب لهدفك!'
       ];
       u.xp = (u.xp || 0) + 10;
       save();
