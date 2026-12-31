@@ -16,6 +16,112 @@ async function getInputImage(getMedia) {
   return media;
 }
 
+const HF_KONTEXT_HOST = 'https://black-forest-labs-flux-1-kontext-dev.hf.space';
+
+async function translateEditToEnglish(userId, arabicInstruction) {
+  const txt = String(arabicInstruction || '').trim();
+  if (!txt) return '';
+  // إذا كان النص إنجليزي بالفعل نرجعه مباشرة لتوفير الوقت
+  if (!/[\u0600-\u06FF]/.test(txt)) return txt;
+  try {
+    const res = await queryMultimodalAI(
+      userId,
+      `Translate this image editing instruction into one short, precise English command for FLUX.1-Kontext image editor (preserve faces and people unless asked to change them). Output ONLY the English instruction, no quotes or extras:\n"${txt}"`,
+      null,
+      { historyOverride: [], saveHistory: false }
+    );
+    const out = String(res?.text || '').trim().replace(/^["'`]+|["'`]+$/g, '');
+    if (out && out.length > 2 && !/عذراً|تعذر|مشغولة/.test(out)) return out;
+  } catch {}
+  return txt;
+}
+
+async function editImageWithFluxKontext(media, englishInstruction, { steps = 20, guidance = 2.5 } = {}) {
+  const hfToken = process.env.HF_TOKEN;
+  if (!hfToken || hfToken.length < 10) return { ok: false, reason: 'no_token' };
+
+  try {
+    // تجهيز الصورة بصيغة JPEG مناسبة وسريعة للرفع
+    const jpgBuf = await sharp(media.buffer)
+      .rotate()
+      .resize({ width: 1280, height: 1280, fit: 'inside', withoutEnlargement: true })
+      .jpeg({ quality: 90 })
+      .toBuffer();
+
+    const form = new FormData();
+    form.append('files', new Blob([jpgBuf], { type: 'image/jpeg' }), 'input.jpg');
+
+    const upRes = await fetch(`${HF_KONTEXT_HOST}/gradio_api/upload`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${hfToken}` },
+      body: form,
+      signal: AbortSignal.timeout(25000)
+    });
+    if (!upRes.ok) return { ok: false, reason: `upload_${upRes.status}` };
+    const upPaths = await upRes.json();
+    const remotePath = upPaths?.[0];
+    if (!remotePath) return { ok: false, reason: 'no_upload_path' };
+
+    const prompt = `${englishInstruction}. Keep the exact same people, faces, identities, expressions, poses, and clothing unchanged unless specifically requested to change them.`;
+
+    const callRes = await fetch(`${HF_KONTEXT_HOST}/gradio_api/call/infer`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${hfToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        data: [
+          { path: remotePath, meta: { _type: 'gradio.FileData' } },
+          prompt,
+          0,
+          true,
+          guidance,
+          steps
+        ]
+      }),
+      signal: AbortSignal.timeout(20000)
+    });
+    if (!callRes.ok) return { ok: false, reason: `call_${callRes.status}` };
+    const callData = await callRes.json();
+    const eventId = callData?.event_id;
+    if (!eventId) return { ok: false, reason: 'no_event_id' };
+
+    const sseRes = await fetch(`${HF_KONTEXT_HOST}/gradio_api/call/infer/${eventId}`, {
+      headers: { Authorization: `Bearer ${hfToken}` },
+      signal: AbortSignal.timeout(95000)
+    });
+    if (!sseRes.ok) return { ok: false, reason: `sse_${sseRes.status}` };
+    const sseText = await sseRes.text();
+
+    if (sseText.includes('event: error')) {
+      const mErr = sseText.match(/event:\s*error\s*\ndata:\s*(.+)/);
+      const errMsg = mErr?.[1]?.trim() || 'space_error';
+      return { ok: false, reason: errMsg };
+    }
+
+    const completeMatch = sseText.match(/event:\s*complete\s*\ndata:\s*(\[[\s\S]*?\])\s*(?:\n|$)/);
+    if (!completeMatch) return { ok: false, reason: 'incomplete_sse' };
+
+    const parsed = JSON.parse(completeMatch[1]);
+    const imgInfo = parsed?.[0];
+    const resultUrl = imgInfo?.url || (imgInfo?.path ? `${HF_KONTEXT_HOST}/gradio_api/file=${imgInfo.path}` : null);
+    if (!resultUrl) return { ok: false, reason: 'no_result_url' };
+
+    const dlRes = await fetch(resultUrl, {
+      headers: { Authorization: `Bearer ${hfToken}` },
+      signal: AbortSignal.timeout(30000)
+    });
+    if (!dlRes.ok) return { ok: false, reason: `dl_${dlRes.status}` };
+    const rawOut = Buffer.from(await dlRes.arrayBuffer());
+    const jpegOut = await sharp(rawOut).jpeg({ quality: 94, mozjpeg: true }).toBuffer();
+
+    return { ok: true, buffer: jpegOut, model: 'FLUX.1-Kontext-Dev' };
+  } catch (e) {
+    return { ok: false, reason: e?.message || 'exception' };
+  }
+}
+
 async function editImageWithGemini(media, editInstruction) {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey || apiKey.length < 15) return { ok: false, reason: 'no_key' };
@@ -478,13 +584,13 @@ export default [
     }
   },
 
-  // 1. تعديل الصورة بوصف نصي (يحافظ على الوجوه والأشخاص الحقيقيين 100%)
+  // 1. تعديل الصورة بوصف نصي (FLUX.1-Kontext-Dev يحافظ على الوجوه والأشخاص الحقيقيين 100%)
   {
     name: 'تعديل_صورة',
     aliases: ['عدل_صورة', 'تعديل_ذكي', 'ai_edit', 'ايديت_ذكي'],
-    desc: 'تعديل أي صورة مع الحفاظ على الأشخاص والوجوه الحقيقية',
+    desc: 'تعديل أي صورة بالذكاء الاصطناعي مع الحفاظ على الأشخاص والوجوه الحقيقية',
     usage: ['رد على صورة واكتب: .تعديل_صورة خلي الصورة بليل'],
-    async run({ sock, jid, m, text, getMedia, reply, react }) {
+    async run({ sock, jid, m, sender, text, getMedia, reply, react }) {
       const media = await getInputImage(getMedia);
       if (!media) return reply(NO_IMG_MSG);
       const editReq = String(text || '').trim();
@@ -496,8 +602,24 @@ export default [
       }
 
       await react('🎨');
+      await reply('⏳ *جاري تعديل صورتك بالذكاء الاصطناعي (حفاظ كامل على الوجوه)...* قد يستغرق 20-35 ثانية.');
 
-      // 1) المحاولة الأولى: تعديل حقيقي بالذكاء الاصطناعي يحافظ على الوجوه والبكسلات (Gemini Image Edit)
+      // 1) المحاولة الأولى: FLUX.1-Kontext-Dev المجاني عبر HuggingFace Token
+      const enInstruction = await translateEditToEnglish(sender || jid, editReq);
+      const kontextEdit = await editImageWithFluxKontext(media, enInstruction);
+      if (kontextEdit.ok && kontextEdit.buffer) {
+        await sock.sendMessage(jid, {
+          image: kontextEdit.buffer,
+          caption:
+            `✨ *تم تعديل الصورة بنجاح (حفاظ كامل على الوجوه)!*\n` +
+            `📝 *التعديل:* ${editReq}\n` +
+            `⚡ *المحرك:* ${kontextEdit.model} (Free AI)`
+        }, { quoted: m });
+        await react('✅');
+        return;
+      }
+
+      // 2) المحاولة الثانية: تعديل Gemini الحقيقي مباشرة بالبكسل (لو توفرت حصة)
       const aiEdit = await editImageWithGemini(media, editReq);
       if (aiEdit.ok && aiEdit.buffer) {
         await sock.sendMessage(jid, {
@@ -511,7 +633,7 @@ export default [
         return;
       }
 
-      // 2) بديل ذكي يحافظ على نفس الأشخاص والوجوه 100% لتعديلات الإضاءة والأجواء والفلاتر
+      // 3) بديل فوري واقعي بـ Sharp يحافظ على نفس الأشخاص والوجوه 100% لتعديلات الإضاءة والألوان
       const localKey = matchLocalFilterFromInstruction(editReq);
       if (localKey && FILTERS[localKey]) {
         try {
@@ -521,8 +643,7 @@ export default [
             caption:
               `✨ *تم تعديل إضاءة وألوان صورتك الأصلية (نفس الأشخاص 100%)!*\n` +
               `📝 *الطلب:* ${editReq}\n` +
-              `🎭 *الفلتر المطبق:* ${FILTERS[localKey].label}\n` +
-              `💡 _لتعديلات AI التوليدية المتقدمة (تغيير ملابس/خلفية كاملة) يلزم تفعيل حصة Gemini Image (فوترة Google AI)._`
+              `🎭 *الفلتر المطبق:* ${FILTERS[localKey].label}`
           }, { quoted: m });
           await react('✅');
           return;
@@ -534,29 +655,40 @@ export default [
 
       await react('⚠️');
       return reply(
-        `⚠️ *تنبيه مهم:* تعديل الصورة الكامل (تغيير خلفية أو ملابس مع الحفاظ على الوجوه الحقيقية) متوقّف مؤقتاً لأن مفتاح Gemini الحالي على الباقة المجانية بدون حصة لتعديل الصور (\`429 Quota\`).\n\n` +
-        `✅ *المتاح الآن فوراً وبنفس الوجوه الحقيقية 100%:*\n` +
-        `• تعديلات الإضاءة والألوان: \`.تعديل_صورة بليل\` • \`.سينمائي\` • \`.نيون\` • \`.ذهبي\` • \`.بارد\` • \`.ابيض_اسود\` • \`.سيبيا\` • \`.تحسين_صورة\`\n` +
-        `• لعرض كل الفلاتر: \`.استوديو_الصور\``
+        `⚠️ تعذر تنفيذ التعديل التوليدي حالياً (${kontextEdit.reason || 'ضغط على السيرفر'}).\n` +
+        `💡 جرب مرة تانية بعد لحظات، أو استخدم الفلاتر الفورية: \`.استوديو_الصور\``
       );
     }
   },
 
-  // 2. تحويل الصورة لأنمي بالذكاء الاصطناعي
+  // 2. تحويل الصورة لأنمي بالذكاء الاصطناعي (FLUX.1-Kontext يحافظ على الملامح)
   {
     name: 'تحويل_انمي',
     aliases: ['لانمي', 'صورة_انمي', 'to_anime', 'فلتر_انمي'],
-    desc: 'تحويل أي صورة إلى ستايل أنمي ياباني فاخر بالذكاء الاصطناعي',
+    desc: 'تحويل أي صورة إلى ستايل أنمي ياباني فاخر مع الحفاظ على ملامح الأشخاص',
     usage: ['رد على صورة واكتب: .تحويل_انمي'],
     async run({ sock, jid, m, sender, text, getMedia, reply, react }) {
       const media = await getInputImage(getMedia);
       if (!media) return reply(NO_IMG_MSG);
 
       await react('🌸');
-      await reply('⏳ *جاري تحويل الصورة إلى أنمي بالذكاء الاصطناعي...*');
+      await reply('⏳ *جاري تحويل الصورة إلى أنمي (مع الحفاظ على ملامحكم)...*');
 
       try {
-        const extra = text ? ` Extra style request: ${text}.` : '';
+        const extra = text ? ` Extra style: ${await translateEditToEnglish(sender || jid, text)}.` : '';
+        const kontext = await editImageWithFluxKontext(
+          media,
+          `Transform this exact photo into a stunning Japanese anime illustration (Makoto Shinkai aesthetic, clean lineart, vibrant cinematic lighting, rich background). Keep every person's face identity, hair, outfit, pose, and position exact.${extra}`
+        );
+        if (kontext.ok && kontext.buffer) {
+          await sock.sendMessage(jid, {
+            image: kontext.buffer,
+            caption: `🌸 *تم تحويل صورتك إلى أنمي!*\n⚡ *المحرك:* ${kontext.model}`
+          }, { quoted: m });
+          await react('✨');
+          return;
+        }
+
         const prompt = await describeImageForPrompt(
           sender || jid,
           media,
@@ -575,21 +707,34 @@ export default [
     }
   },
 
-  // 3. تحويل الصورة لكرتون 3D بيكسار بالذكاء الاصطناعي
+  // 3. تحويل الصورة لكرتون 3D بيكسار بالذكاء الاصطناعي (FLUX.1-Kontext يحافظ على الملامح)
   {
     name: 'تحويل_كرتون',
     aliases: ['لكرتون', 'بيكسار', 'to_cartoon', 'فلتر_كرتون'],
-    desc: 'تحويل أي صورة إلى ستايل كرتون 3D (Pixar / Disney) بالذكاء الاصطناعي',
+    desc: 'تحويل أي صورة إلى ستايل كرتون 3D (Pixar / Disney) مع الحفاظ على الملامح',
     usage: ['رد على صورة واكتب: .تحويل_كرتون'],
     async run({ sock, jid, m, sender, text, getMedia, reply, react }) {
       const media = await getInputImage(getMedia);
       if (!media) return reply(NO_IMG_MSG);
 
       await react('🧸');
-      await reply('⏳ *جاري تحويل الصورة إلى ستايل كرتون 3D بيكسار...*');
+      await reply('⏳ *جاري تحويل الصورة إلى ستايل كرتون 3D بيكسار (مع الحفاظ على ملامحكم)...*');
 
       try {
-        const extra = text ? ` Extra style request: ${text}.` : '';
+        const extra = text ? ` Extra style: ${await translateEditToEnglish(sender || jid, text)}.` : '';
+        const kontext = await editImageWithFluxKontext(
+          media,
+          `Transform this exact photo into a high-quality 3D Pixar Disney animated movie render (soft global illumination, expressive stylized features, smooth textures, vibrant lighting). Keep every person's identity, hair, outfit, pose, and position exact.${extra}`
+        );
+        if (kontext.ok && kontext.buffer) {
+          await sock.sendMessage(jid, {
+            image: kontext.buffer,
+            caption: `🧸 *تم تحويل صورتك إلى ستايل 3D بيكسار!*\n⚡ *المحرك:* ${kontext.model}`
+          }, { quoted: m });
+          await react('✨');
+          return;
+        }
+
         const prompt = await describeImageForPrompt(
           sender || jid,
           media,
