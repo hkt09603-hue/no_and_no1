@@ -245,56 +245,41 @@ async function applyRealisticNight(buf) {
   const w = meta.width || 1024;
   const h = meta.height || 1024;
 
-  // طبقة قاعدة: خفض الإضاءة بواقعية مع الحفاظ على ملامح الوجوه (بدون تعتيم زائد)
+  // طبقة قاعدة: خفض الإضاءة بواقعية مع الحفاظ التام على حدة الوجوه والتفاصيل
   const base = await sharp(buf)
-    .gamma(1.45)
-    .modulate({ brightness: 0.72, saturation: 0.78 })
+    .gamma(1.4)
+    .modulate({ brightness: 0.72, saturation: 0.80 })
     .linear(1.18, -14)
     .recomb([
-      [0.78, 0.06, 0.08],
-      [0.05, 0.85, 0.10],
+      [0.78, 0.05, 0.07],
+      [0.05, 0.86, 0.10],
       [0.08, 0.14, 1.18]
     ])
     .toBuffer();
 
-  // طبقة إضاءة ليلية زرقاء متدرجة من السماء/أعلى الصورة + vignette خفيف
+  // طبقة إضاءة ليلية زرقاء متدرجة + vignette ناعم (بدون أي blur أو تغويش على الصورة)
   const skyGrad = Buffer.from(`
     <svg width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg">
       <defs>
         <linearGradient id="nightSky" x1="0%" y1="0%" x2="0%" y2="100%">
           <stop offset="0%" stop-color="#050b24" stop-opacity="0.72"/>
-          <stop offset="42%" stop-color="#0b1a40" stop-opacity="0.34"/>
-          <stop offset="100%" stop-color="#070d1f" stop-opacity="0.22"/>
+          <stop offset="40%" stop-color="#0b1a40" stop-opacity="0.32"/>
+          <stop offset="100%" stop-color="#070d1f" stop-opacity="0.20"/>
         </linearGradient>
         <radialGradient id="vig" cx="50%" cy="52%" r="68%">
-          <stop offset="45%" stop-color="#000000" stop-opacity="0"/>
-          <stop offset="100%" stop-color="#020510" stop-opacity="0.58"/>
-        </radialGradient>
-        <radialGradient id="warmGlow" cx="52%" cy="38%" r="45%">
-          <stop offset="0%" stop-color="#ffbe55" stop-opacity="0.16"/>
-          <stop offset="100%" stop-color="#ffbe55" stop-opacity="0"/>
+          <stop offset="48%" stop-color="#000000" stop-opacity="0"/>
+          <stop offset="100%" stop-color="#020510" stop-opacity="0.55"/>
         </radialGradient>
       </defs>
       <rect width="100%" height="100%" fill="url(#nightSky)"/>
-      <rect width="100%" height="100%" fill="url(#warmGlow)"/>
       <rect width="100%" height="100%" fill="url(#vig)"/>
     </svg>
   `);
 
-  // طبقة توهج خفيفة (Bloom) لإبراز الإضاءات والمصابيح الموجودة في الصورة الأصلية
-  const bloom = await sharp(buf)
-    .modulate({ brightness: 1.05, saturation: 1.25 })
-    .linear(1.6, -135)
-    .blur(12)
-    .toBuffer();
-
   return sharp(base)
-    .composite([
-      { input: skyGrad, blend: 'over' },
-      { input: bloom, blend: 'screen' }
-    ])
-    .sharpen({ sigma: 0.9, m1: 0.8, m2: 1.5 })
-    .jpeg({ quality: 94, mozjpeg: true })
+    .composite([{ input: skyGrad, blend: 'over' }])
+    .sharpen({ sigma: 1.0, m1: 0.8, m2: 1.6 })
+    .jpeg({ quality: 95, mozjpeg: true })
     .toBuffer();
 }
 
