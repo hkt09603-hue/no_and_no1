@@ -134,17 +134,168 @@ async function describeImageForPrompt(userId, media, instruction) {
     .trim();
 }
 
+async function applyRealisticNight(buf) {
+  const meta = await sharp(buf).metadata();
+  const w = meta.width || 1024;
+  const h = meta.height || 1024;
+
+  // طبقة قاعدة: خفض الإضاءة بواقعية مع الحفاظ على ملامح الوجوه (بدون تعتيم زائد)
+  const base = await sharp(buf)
+    .gamma(1.45)
+    .modulate({ brightness: 0.72, saturation: 0.78 })
+    .linear(1.18, -14)
+    .recomb([
+      [0.78, 0.06, 0.08],
+      [0.05, 0.85, 0.10],
+      [0.08, 0.14, 1.18]
+    ])
+    .toBuffer();
+
+  // طبقة إضاءة ليلية زرقاء متدرجة من السماء/أعلى الصورة + vignette خفيف
+  const skyGrad = Buffer.from(`
+    <svg width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="nightSky" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#050b24" stop-opacity="0.72"/>
+          <stop offset="42%" stop-color="#0b1a40" stop-opacity="0.34"/>
+          <stop offset="100%" stop-color="#070d1f" stop-opacity="0.22"/>
+        </linearGradient>
+        <radialGradient id="vig" cx="50%" cy="52%" r="68%">
+          <stop offset="45%" stop-color="#000000" stop-opacity="0"/>
+          <stop offset="100%" stop-color="#020510" stop-opacity="0.58"/>
+        </radialGradient>
+        <radialGradient id="warmGlow" cx="52%" cy="38%" r="45%">
+          <stop offset="0%" stop-color="#ffbe55" stop-opacity="0.16"/>
+          <stop offset="100%" stop-color="#ffbe55" stop-opacity="0"/>
+        </radialGradient>
+      </defs>
+      <rect width="100%" height="100%" fill="url(#nightSky)"/>
+      <rect width="100%" height="100%" fill="url(#warmGlow)"/>
+      <rect width="100%" height="100%" fill="url(#vig)"/>
+    </svg>
+  `);
+
+  // طبقة توهج خفيفة (Bloom) لإبراز الإضاءات والمصابيح الموجودة في الصورة الأصلية
+  const bloom = await sharp(buf)
+    .modulate({ brightness: 1.05, saturation: 1.25 })
+    .linear(1.6, -135)
+    .blur(12)
+    .toBuffer();
+
+  return sharp(base)
+    .composite([
+      { input: skyGrad, blend: 'over' },
+      { input: bloom, blend: 'screen' }
+    ])
+    .sharpen({ sigma: 0.9, m1: 0.8, m2: 1.5 })
+    .jpeg({ quality: 94, mozjpeg: true })
+    .toBuffer();
+}
+
+async function applyRealisticCinematic(buf) {
+  const meta = await sharp(buf).metadata();
+  const w = meta.width || 1024;
+  const h = meta.height || 1024;
+
+  const base = await sharp(buf)
+    .modulate({ brightness: 0.95, saturation: 1.16 })
+    .linear(1.22, -16)
+    .recomb([
+      [1.06, 0.04, -0.02],
+      [0.02, 1.00, 0.03],
+      [-0.04, 0.06, 1.12]
+    ])
+    .toBuffer();
+
+  const overlay = Buffer.from(`
+    <svg width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <radialGradient id="cvig" cx="50%" cy="50%" r="72%">
+          <stop offset="55%" stop-color="#000000" stop-opacity="0"/>
+          <stop offset="100%" stop-color="#091018" stop-opacity="0.45"/>
+        </radialGradient>
+      </defs>
+      <rect width="100%" height="100%" fill="url(#cvig)"/>
+    </svg>
+  `);
+
+  return sharp(base)
+    .composite([{ input: overlay, blend: 'over' }])
+    .sharpen(1.15)
+    .jpeg({ quality: 94, mozjpeg: true })
+    .toBuffer();
+}
+
+async function applyRealisticGolden(buf) {
+  const meta = await sharp(buf).metadata();
+  const w = meta.width || 1024;
+  const h = meta.height || 1024;
+
+  const base = await sharp(buf)
+    .modulate({ brightness: 1.03, saturation: 1.28 })
+    .linear(1.1, -6)
+    .recomb([
+      [1.16, 0.06, 0],
+      [0.04, 1.02, 0],
+      [0, 0.02, 0.80]
+    ])
+    .toBuffer();
+
+  const sunGrad = Buffer.from(`
+    <svg width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <radialGradient id="sun" cx="78%" cy="15%" r="75%">
+          <stop offset="0%" stop-color="#ffb347" stop-opacity="0.34"/>
+          <stop offset="55%" stop-color="#ff8c42" stop-opacity="0.10"/>
+          <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+        </radialGradient>
+      </defs>
+      <rect width="100%" height="100%" fill="url(#sun)"/>
+    </svg>
+  `);
+
+  return sharp(base)
+    .composite([{ input: sunGrad, blend: 'screen' }])
+    .sharpen(0.9)
+    .jpeg({ quality: 94, mozjpeg: true })
+    .toBuffer();
+}
+
+async function applyRealisticNeon(buf) {
+  const meta = await sharp(buf).metadata();
+  const w = meta.width || 1024;
+  const h = meta.height || 1024;
+
+  const base = await sharp(buf)
+    .gamma(1.2)
+    .modulate({ brightness: 0.88, saturation: 1.55 })
+    .linear(1.24, -16)
+    .toBuffer();
+
+  const neonGrad = Buffer.from(`
+    <svg width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="cyber" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#00f0ff" stop-opacity="0.28"/>
+          <stop offset="50%" stop-color="#7c3aed" stop-opacity="0.14"/>
+          <stop offset="100%" stop-color="#ff2a9d" stop-opacity="0.28"/>
+        </linearGradient>
+      </defs>
+      <rect width="100%" height="100%" fill="url(#cyber)"/>
+    </svg>
+  `);
+
+  return sharp(base)
+    .composite([{ input: neonGrad, blend: 'soft-light' }])
+    .sharpen(1.3)
+    .jpeg({ quality: 94, mozjpeg: true })
+    .toBuffer();
+}
+
 const FILTERS = {
   سينمائي: {
     label: '🎬 سينمائي (Cinematic)',
-    apply: (buf) =>
-      sharp(buf)
-        .modulate({ brightness: 0.96, saturation: 1.18 })
-        .linear(1.18, -14)
-        .tint({ r: 245, g: 235, b: 220 })
-        .sharpen(1.2)
-        .jpeg({ quality: 92 })
-        .toBuffer()
+    apply: applyRealisticCinematic
   },
   ابيض_اسود: {
     label: '🖤 أبيض وأسود (B&W Dramatic)',
@@ -175,24 +326,11 @@ const FILTERS = {
   },
   نيون: {
     label: '⚡ نيون سايبربانك (Neon Cyber)',
-    apply: (buf) =>
-      sharp(buf)
-        .modulate({ brightness: 1.02, saturation: 1.75, hue: 25 })
-        .linear(1.2, -12)
-        .tint({ r: 205, g: 175, b: 255 })
-        .sharpen(1.4)
-        .jpeg({ quality: 92 })
-        .toBuffer()
+    apply: applyRealisticNeon
   },
   ذهبي: {
     label: '🌅 دافي ذهبي (Golden Hour)',
-    apply: (buf) =>
-      sharp(buf)
-        .modulate({ brightness: 1.06, saturation: 1.28 })
-        .tint({ r: 255, g: 220, b: 170 })
-        .sharpen(0.8)
-        .jpeg({ quality: 92 })
-        .toBuffer()
+    apply: applyRealisticGolden
   },
   بارد: {
     label: '❄️ بارد ثلجي (Ice Cool)',
@@ -205,14 +343,8 @@ const FILTERS = {
         .toBuffer()
   },
   ليلي: {
-    label: '🌙 ليلي مظلم (Moody Dark)',
-    apply: (buf) =>
-      sharp(buf)
-        .modulate({ brightness: 0.72, saturation: 0.85 })
-        .linear(1.22, -15)
-        .tint({ r: 190, g: 200, b: 225 })
-        .jpeg({ quality: 92 })
-        .toBuffer()
+    label: '🌙 ليلي واقعي (Realistic Night)',
+    apply: applyRealisticNight
   },
   فاقع: {
     label: '🌈 ألوان فاقعة (Vivid HDR)',
