@@ -3,16 +3,84 @@
 // ══════════════════════════════════════════════════════════════
 
 import { db, save } from '../../lib/db.js';
+import { activeSubBots } from '../../lib/subbot_server.js';
 
 const ADHKAR_LIST = [
   '🌿 « أَصْبَحْنَا وَأَصْبَحَ الْمُلْكُ لِلَّهِ، وَالْحَمْدُ لِلَّهِ لاَ إِلَهَ إِلاَّ اللَّهُ وَحْدَهُ لاَ شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ »',
   '🌿 « سُبْحَانَ اللَّهِ وَبِحَمْدِهِ: عَدَدَ خَلْقِهِ، وَرِضَا نَفْسِهِ، وَزِنَةَ عَرْشِهِ، وَمِدَادَ كَلِمَاتِهِ »',
   '🌿 « اللَّهُمَّ أَنْتَ رَبِّي لاَ إِلَهَ إِلاَّ أَنْتَ، خَلَقْتَنِي وَأَنَا عَبْدُكَ، وَأَنَا عَلَى عَهْدِكَ وَوَعْدِكَ مَا اسْتَطَعْتُ »',
   '🌿 « يَا حَيُّ يَا قَيُّومُ بِرَحْمَتِكَ أَسْتَغِيثُ أَصْلِحْ لِي شَأْنِي كُلَّهُ وَلاَ تَكِلْنِي إِلَى نَفْسِي طَرْفَةَ عَيْنٍ »',
-  '🌿 « لَا إِلَهَ إِلَّا أَنْتَ سُبْحَانَكَ إِنِّي كُنْتُ مِنَ الظَّالِمِينَ »'
+  '🌿 « لَا إِلَهَ إِلَّا أَنْتَ سُبْحَانَكَ إِنِّي كُنْتُ مِنَ الظَّالِمِينَ »',
+  '🌿 « أَسْتَغْفِرُ اللَّهَ الْعَظِيمَ وَأَتُوبُ إِلَيْهِ »',
+  '🌿 « اللَّهُمَّ صَلِّ وَسَلِّمْ وَبَارِكْ عَلَى نَبِيِّنَا مُحَمَّدٍ ﷺ »',
+  '🌿 « لَا حَوْلَ وَلَا قُوَّةَ إِلَّا بِاللَّهِ الْعَلِيِّ الْعَظِيمِ »'
 ];
 
-const adhkarIntervals = new Map();
+function getLiveSock(botKey) {
+  if (botKey && botKey !== 'main') {
+    const cleanKey = String(botKey).replace(/\D/g, '');
+    const sub = activeSubBots?.get?.(botKey) || activeSubBots?.get?.(cleanKey);
+    if (sub?.connected && sub?.sock?.user?.id) return sub.sock;
+    for (const [k, b] of (activeSubBots?.entries?.() || [])) {
+      const idDigits = String(b?.sock?.user?.id || '').split(':')[0].replace(/\D/g, '');
+      if (b?.connected && b?.sock?.user?.id && (k === cleanKey || idDigits === cleanKey)) {
+        return b.sock;
+      }
+    }
+  }
+  if (global.__activeMainSock?.user?.id) return global.__activeMainSock;
+  for (const b of (activeSubBots?.values?.() || [])) {
+    if (b?.connected && b?.sock?.user?.id) return b.sock;
+  }
+  return null;
+}
+
+function getSockKey(sock) {
+  const id = String(sock?.user?.id || '');
+  if (!id) return 'main';
+  const mainId = String(global.__activeMainSock?.user?.id || '');
+  if (mainId && id.split(':')[0] === mainId.split(':')[0]) return 'main';
+  return id.split(':')[0].replace(/\D/g, '') || 'main';
+}
+
+function ensureAdhkarTicker() {
+  if (global.__adhkarTicker) return;
+  global.__adhkarTicker = setInterval(async () => {
+    try {
+      const groups = db.groups || {};
+      const now = Date.now();
+      let changed = false;
+
+      for (const [jid, g] of Object.entries(groups)) {
+        if (!g?.autoAdhkar) continue;
+        const mins = Math.max(1, Math.min(1440, Number(g.autoAdhkarMinutes) || 30));
+        const intervalMs = mins * 60 * 1000;
+        const lastSent = Number(g.autoAdhkarLastSent) || 0;
+        if (now - lastSent < intervalMs) continue;
+
+        const liveSock = getLiveSock(g.autoAdhkarBot);
+        if (!liveSock) continue;
+
+        const item = ADHKAR_LIST[Math.floor(Math.random() * ADHKAR_LIST.length)];
+        try {
+          await liveSock.sendMessage(jid, {
+            text: `╭───『 🕌 *تذكير بالذكر* 』───╮\n│\n│ ${item}\n│\n╰────────────────────────╯`
+          });
+          g.autoAdhkarLastSent = now;
+          changed = true;
+        } catch (err) {
+          console.error(`[autoAdhkar] Failed sending to ${jid}:`, err?.message || err);
+        }
+      }
+
+      if (changed) save();
+    } catch (e) {
+      console.error('[autoAdhkar] Ticker error:', e?.message || e);
+    }
+  }, 30 * 1000);
+}
+
+ensureAdhkarTicker();
 
 export default [
   {
@@ -60,12 +128,13 @@ export default [
   {
     name: 'ابدا_ذكر',
     aliases: ['اذكار_تلقائية', 'ايقاف_ذكر', 'ابدأ_ذكر', 'تشغيل_ذكر'],
-    desc: 'تفعيل أو إيقاف إرسال الأذكار التلقائية الدورية في المجموعة',
-    usage: ['.ابدا_ذكر', '.ايقاف_ذكر'],
+    desc: 'تفعيل أو إيقاف إرسال الأذكار التلقائية الدورية في المجموعة مع إمكانية تحديد المدة بالدقائق',
+    usage: ['.ابدا_ذكر', '.ابدا_ذكر 5', '.ايقاف_ذكر'],
     group: true,
-    async run({ sock, jid, m, reply }) {
+    async run({ sock, jid, m, args, reply }) {
       db.groups ??= {};
       db.groups[jid] ??= {};
+      ensureAdhkarTicker();
 
       const bodyTxt = String(
         m?.message?.conversation ||
@@ -73,44 +142,30 @@ export default [
         ''
       ).trim();
       const wantsStop = /ايقاف[_\s]?ذكر|إيقاف[_\s]?ذكر/i.test(bodyTxt);
-      const isActive = adhkarIntervals.has(jid) || Boolean(db.groups[jid].autoAdhkar);
+      const rawMins = parseInt(args?.[0], 10);
+      const hasCustomMins = !Number.isNaN(rawMins) && rawMins >= 1;
+      const isActive = Boolean(db.groups[jid].autoAdhkar);
 
-      if (wantsStop || isActive) {
-        if (adhkarIntervals.has(jid)) {
-          clearInterval(adhkarIntervals.get(jid));
-          adhkarIntervals.delete(jid);
-        }
+      // لو كتب .ايقاف_ذكر أو أعاد كتابة .ابدا_ذكر بدون رقم وهو شغال -> إيقاف
+      if (wantsStop || (isActive && !hasCustomMins)) {
         db.groups[jid].autoAdhkar = false;
         save();
         return reply('🔕 تم إيقاف الأذكار التلقائية في هذه المجموعة.');
       }
 
+      const mins = hasCustomMins ? Math.max(1, Math.min(1440, rawMins)) : 30;
+      const now = Date.now();
       db.groups[jid].autoAdhkar = true;
+      db.groups[jid].autoAdhkarMinutes = mins;
+      db.groups[jid].autoAdhkarBot = getSockKey(sock);
+      db.groups[jid].autoAdhkarLastSent = now;
       save();
-
-      const sendDhikr = async () => {
-        try {
-          if (!db.groups?.[jid]?.autoAdhkar) {
-            if (adhkarIntervals.has(jid)) {
-              clearInterval(adhkarIntervals.get(jid));
-              adhkarIntervals.delete(jid);
-            }
-            return;
-          }
-          const item = ADHKAR_LIST[Math.floor(Math.random() * ADHKAR_LIST.length)];
-          await sock.sendMessage(jid, {
-            text: `╭───『 🕌 *تذكير بالذكر* 』───╮\n│\n│ ${item}\n│\n╰────────────────────────╯`
-          });
-        } catch {}
-      };
-
-      const timer = setInterval(sendDhikr, 30 * 60 * 1000);
-      adhkarIntervals.set(jid, timer);
 
       const firstItem = ADHKAR_LIST[Math.floor(Math.random() * ADHKAR_LIST.length)];
       return reply(
         `✅ *تم تفعيل الأذكار التلقائية في المجموعة!*\n` +
-        `⏱️ سيرسل البوت ذكراً مباركاً كل 30 دقيقة 🌿\n` +
+        `⏱️ سيرسل البوت ذكراً مباركاً كل *${mins} دقيقة* 🌿\n` +
+        `📌 يمكنك تغيير المدة بكتابة: \`.ابدا_ذكر 5\` (مثلاً كل 5 دقايق)\n` +
         `💡 لإيقافها اكتب: \`.ايقاف_ذكر\` أو أعد كتابة \`.ابدا_ذكر\`\n\n` +
         `╭───『 🕌 *أول ذكر* 』───╮\n│ ${firstItem}\n╰────────────────────────╯`
       );
