@@ -383,6 +383,110 @@ async function applyRealisticNeon(buf) {
     .toBuffer();
 }
 
+async function applyBokehPortrait(buf, sigma = 14) {
+  const meta = await sharp(buf).metadata();
+  const w = meta.width || 1024;
+  const h = meta.height || 1024;
+
+  const blurred = await sharp(buf).blur(sigma).toBuffer();
+  // قناع دائري: المركز واضح (أبيض) والحواف مغبّشة (أسود)
+  const maskSvg = Buffer.from(`
+    <svg width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <radialGradient id="focus" cx="50%" cy="46%" r="52%">
+          <stop offset="45%" stop-color="white" stop-opacity="1"/>
+          <stop offset="100%" stop-color="white" stop-opacity="0"/>
+        </radialGradient>
+      </defs>
+      <rect width="100%" height="100%" fill="url(#focus)"/>
+    </svg>
+  `);
+  const sharpCut = await sharp(buf)
+    .ensureAlpha()
+    .composite([{ input: maskSvg, blend: 'dest-in' }])
+    .toBuffer();
+
+  return sharp(blurred)
+    .composite([{ input: sharpCut, blend: 'over' }])
+    .jpeg({ quality: 94, mozjpeg: true })
+    .toBuffer();
+}
+
+async function applyPixelate(buf, level = 24) {
+  const meta = await sharp(buf).metadata();
+  const w = meta.width || 1024;
+  const h = meta.height || 1024;
+  const block = Math.max(4, Math.min(80, Number(level) || 24));
+  const sw = Math.max(8, Math.round(w / block));
+  const sh = Math.max(8, Math.round(h / block));
+  return sharp(buf)
+    .resize(sw, sh, { fit: 'fill', kernel: 'nearest' })
+    .resize(w, h, { fit: 'fill', kernel: 'nearest' })
+    .jpeg({ quality: 92 })
+    .toBuffer();
+}
+
+async function applyGlitchRGB(buf) {
+  const { data: raw, info } = await sharp(buf)
+    .removeAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+
+  const { width: w, height: h, channels: ch } = info;
+  const shift = Math.max(6, Math.round(w * 0.018));
+  const out = Buffer.from(raw);
+
+  for (let y = 0; y < h; y++) {
+    const rowOff = y * w * ch;
+    for (let x = 0; x < w; x++) {
+      const dst = rowOff + x * ch;
+      const rx = Math.min(w - 1, x + shift);
+      const bx = Math.max(0, x - shift);
+      out[dst] = raw[rowOff + rx * ch];         // R shifted
+      out[dst + 2] = raw[rowOff + bx * ch + 2]; // B shifted
+    }
+  }
+
+  return sharp(out, { raw: { width: w, height: h, channels: ch } })
+    .modulate({ saturation: 1.25 })
+    .jpeg({ quality: 92 })
+    .toBuffer();
+}
+
+async function applyFilmGrain(buf) {
+  const meta = await sharp(buf).metadata();
+  const w = meta.width || 1024;
+  const h = meta.height || 1024;
+  const noise = Buffer.alloc(w * h * 4);
+  for (let i = 0; i < w * h; i++) {
+    const v = Math.floor(Math.random() * 255);
+    noise[i * 4] = v;
+    noise[i * 4 + 1] = v;
+    noise[i * 4 + 2] = v;
+    noise[i * 4 + 3] = 36;
+  }
+  const grainLayer = await sharp(noise, { raw: { width: w, height: h, channels: 4 } }).png().toBuffer();
+  return sharp(buf)
+    .modulate({ saturation: 0.92 })
+    .linear(1.08, -6)
+    .composite([{ input: grainLayer, blend: 'overlay' }])
+    .jpeg({ quality: 92 })
+    .toBuffer();
+}
+
+async function applyGlassBlur(buf) {
+  const meta = await sharp(buf).metadata();
+  const w = meta.width || 1024;
+  const h = meta.height || 1024;
+  const glass = await sharp(buf).blur(18).modulate({ brightness: 1.06, saturation: 1.15 }).toBuffer();
+  const vig = Buffer.from(`
+    <svg width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg">
+      <rect width="100%" height="100%" fill="rgba(255,255,255,0.12)"/>
+    </svg>
+  `);
+  return sharp(glass).composite([{ input: vig, blend: 'over' }]).jpeg({ quality: 92 }).toBuffer();
+}
+
 const FILTERS = {
   سينمائي: {
     label: '🎬 سينمائي (Cinematic)',
@@ -462,8 +566,36 @@ const FILTERS = {
         .toBuffer()
   },
   بلور: {
-    label: '💧 ضبابي (Blur)',
-    apply: (buf) => sharp(buf).blur(8).jpeg({ quality: 92 }).toBuffer()
+    label: '💧 ضبابي / تغبيش (Blur)',
+    apply: (buf) => sharp(buf).blur(10).jpeg({ quality: 92 }).toBuffer()
+  },
+  تغبيش_خفيف: {
+    label: '🌫️ تغبيش خفيف (Soft Blur)',
+    apply: (buf) => sharp(buf).blur(4).jpeg({ quality: 92 }).toBuffer()
+  },
+  تغبيش_قوي: {
+    label: '🫥 تغبيش قوي / تشويش كامل (Heavy Blur)',
+    apply: (buf) => sharp(buf).blur(28).jpeg({ quality: 92 }).toBuffer()
+  },
+  بورتريه: {
+    label: '📷 بورتريه / عزل حواف (Portrait Bokeh)',
+    apply: (buf) => applyBokehPortrait(buf, 14)
+  },
+  زجاجي: {
+    label: '🪟 زجاج مصنفر (Frosted Glass)',
+    apply: applyGlassBlur
+  },
+  بكسل: {
+    label: '🟩 بكسلة / مربعات (Pixelate Censor)',
+    apply: (buf) => applyPixelate(buf, 24)
+  },
+  غليتش: {
+    label: '📺 غليتش RGB (Glitch)',
+    apply: applyGlitchRGB
+  },
+  تشويش: {
+    label: '🎞️ تحبيب فيلمي (Film Grain / Noise)',
+    apply: applyFilmGrain
   },
   رسم: {
     label: '✏️ رسم زيتي ناعم (Painterly)',
@@ -518,7 +650,24 @@ const FILTER_ALIASES = {
   pastel: 'ناعم',
   باستيل: 'ناعم',
   blur: 'بلور',
+  تغبيش: 'بلور',
   ضبابي: 'بلور',
+  softblur: 'تغبيش_خفيف',
+  heavyblur: 'تغبيش_قوي',
+  bokeh: 'بورتريه',
+  بوكيه: 'بورتريه',
+  portrait: 'بورتريه',
+  glass: 'زجاجي',
+  مصنفر: 'زجاجي',
+  pixel: 'بكسل',
+  pixelate: 'بكسل',
+  مربعات: 'بكسل',
+  تشفير: 'بكسل',
+  glitch: 'غليتش',
+  rgb: 'غليتش',
+  noise: 'تشويش',
+  grain: 'تشويش',
+  تحبيب: 'تشويش',
   oil: 'رسم',
   كرتوني: 'رسم',
   luxury: 'فخم',
@@ -559,6 +708,7 @@ export default [
         `│ 🎭 *الفلاتر الجاهزة السريعة:*\n` +
         `│ • *.فلتر <الاسم>* — تطبيق أي فلتر فوري\n` +
         `│ • *.سينمائي* | *.ابيض_اسود* | *.سيبيا* | *.نيون* | *.بلور*\n` +
+        `│ • *.بورتريه* | *.بكسل* | *.غليتش* | *.زجاجي* | *.تشويش*\n` +
         `│\n` +
         `│ 🎨 *أسماء الفلاتر المتاحة:*\n` +
         `│ ${filterNames}\n` +
@@ -895,16 +1045,83 @@ export default [
   },
   {
     name: 'بلور',
-    aliases: ['ضبابي', 'blur_img'],
-    desc: 'عمل تأثير ضبابي (Blur) بدرجة قابلة للتحديد',
-    usage: ['رد على صورة واكتب: .بلور أو .بلور 15'],
+    aliases: ['ضبابي', 'تغبيش', 'blur_img'],
+    desc: 'تغبيش وضبابية (Blur) بدرجة قابلة للتحديد',
+    usage: ['رد على صورة واكتب: .بلور أو .تغبيش 15'],
     async run({ sock, jid, m, args, getMedia, reply, react }) {
       const media = await getInputImage(getMedia);
       if (!media) return reply(NO_IMG_MSG);
-      const sigma = Math.max(1, Math.min(50, Number(args?.[0]) || 8));
+      const sigma = Math.max(1, Math.min(50, Number(args?.[0]) || 10));
       await react('💧');
       const out = await sharp(media.buffer).blur(sigma).jpeg({ quality: 92 }).toBuffer();
-      await sock.sendMessage(jid, { image: out, caption: `💧 *تم تطبيق البلور بدرجة:* ${sigma}` }, { quoted: m });
+      await sock.sendMessage(jid, { image: out, caption: `💧 *تم تطبيق التغبيش بدرجة:* ${sigma}` }, { quoted: m });
+    }
+  },
+  {
+    name: 'بورتريه',
+    aliases: ['بوكيه', 'عزل_حواف', 'bokeh'],
+    desc: 'تغبيش الحواف والخلفية مع إبقاء وسط الصورة واضحاً (Portrait Bokeh)',
+    usage: ['رد على صورة واكتب: .بورتريه أو .بورتريه 20'],
+    async run({ sock, jid, m, args, getMedia, reply, react }) {
+      const media = await getInputImage(getMedia);
+      if (!media) return reply(NO_IMG_MSG);
+      const sigma = Math.max(4, Math.min(40, Number(args?.[0]) || 14));
+      await react('📷');
+      const out = await applyBokehPortrait(media.buffer, sigma);
+      await sock.sendMessage(jid, { image: out, caption: `📷 *تم تطبيق فلتر البورتريه (بوكيه درجة ${sigma})!*` }, { quoted: m });
+    }
+  },
+  {
+    name: 'بكسل',
+    aliases: ['مربعات', 'تشفير_صورة', 'pixelate'],
+    desc: 'تغبيش الصورة بمربعات البكسل (Censor/Mosaic) بحجم قابل للتحديد',
+    usage: ['رد على صورة واكتب: .بكسل أو .بكسل 35'],
+    async run({ sock, jid, m, args, getMedia, reply, react }) {
+      const media = await getInputImage(getMedia);
+      if (!media) return reply(NO_IMG_MSG);
+      const level = Math.max(6, Math.min(80, Number(args?.[0]) || 24));
+      await react('🟩');
+      const out = await applyPixelate(media.buffer, level);
+      await sock.sendMessage(jid, { image: out, caption: `🟩 *تم تطبيق تأثير البكسل (قوة ${level})!*` }, { quoted: m });
+    }
+  },
+  {
+    name: 'غليتش',
+    aliases: ['تشويش_rgb', 'glitch'],
+    desc: 'تأثير غليتش وتشويش ألوان RGB احترافي',
+    usage: ['رد على صورة واكتب: .غليتش'],
+    async run({ sock, jid, m, getMedia, reply, react }) {
+      const media = await getInputImage(getMedia);
+      if (!media) return reply(NO_IMG_MSG);
+      await react('📺');
+      const out = await applyGlitchRGB(media.buffer);
+      await sock.sendMessage(jid, { image: out, caption: '📺 *تم تطبيق تأثير الغليتش (RGB Glitch)!*' }, { quoted: m });
+    }
+  },
+  {
+    name: 'زجاجي',
+    aliases: ['مصنفر', 'frosted'],
+    desc: 'تحويل الصورة لتأثير زجاج مصنفر ناعم',
+    usage: ['رد على صورة واكتب: .زجاجي'],
+    async run({ sock, jid, m, getMedia, reply, react }) {
+      const media = await getInputImage(getMedia);
+      if (!media) return reply(NO_IMG_MSG);
+      await react('🪟');
+      const out = await applyGlassBlur(media.buffer);
+      await sock.sendMessage(jid, { image: out, caption: '🪟 *تم تطبيق فلتر الزجاج المصنفر!*' }, { quoted: m });
+    }
+  },
+  {
+    name: 'تشويش',
+    aliases: ['تحبيب', 'film_grain'],
+    desc: 'إضافة تأثير تحبيب فيلمي وتشويش كلاسيكي (Film Grain)',
+    usage: ['رد على صورة واكتب: .تشويش'],
+    async run({ sock, jid, m, getMedia, reply, react }) {
+      const media = await getInputImage(getMedia);
+      if (!media) return reply(NO_IMG_MSG);
+      await react('🎞️');
+      const out = await applyFilmGrain(media.buffer);
+      await sock.sendMessage(jid, { image: out, caption: '🎞️ *تم تطبيق تأثير التحبيب الفيلمي (Film Grain)!*' }, { quoted: m });
     }
   },
   {
