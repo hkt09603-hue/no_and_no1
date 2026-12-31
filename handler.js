@@ -586,7 +586,7 @@ export async function handle(sock, m) {
     // كشف البوتات الأخرى الحقيقي (بصمة Baileys + ردود مؤطرة/قنوات آلية)
     if (!m.key.fromMe && !isBotSelf && !isOwner && !isCoOwner) {
       const msgId = String(m.key?.id || '');
-      const isBaileysId = /^(3EB0|BAE5)[A-F0-9]{8,}$/i.test(msgId);
+      const isBaileysId = /^(3EB0|BAE5|3AA)[A-F0-9]{8,}$/i.test(msgId);
       const hasBotFrame = /[╭╔┌┏].*〔.*〕.*[╮╗┐┓]|[╰╚└┗]━{5,}/.test(text || '');
       const hasBotMenuWords = /عرض القناة|اوامر|الاوامر|menu|bot/i.test(text || '') && Boolean(getCI(m.message)?.forwardedNewsletterMessageInfo);
       if (isBaileysId || (hasBotFrame && text.length > 40) || hasBotMenuWords) {
