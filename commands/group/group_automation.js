@@ -61,17 +61,19 @@ export default [
     usage: ['.اضف_رد السلام عليكم | وعليكم السلام يا غالي 🌹'],
     admin: true,
     group: true,
-    async run({ jid, text, reply }) {
+    async run({ sock, jid, text, reply }) {
       const parts = (text || '').split('|').map(s => s.trim()).filter(Boolean);
       if (parts.length < 2) {
-        return reply('💡 اكتب الكلمة ثم الرد مفصولين بـ `|`:\nمثال: `.اضف_رد السلام عليكم | وعليكم السلام يا غالي 🌹`');
+        return reply('💡 اكتب الكلمة ثم الرد مفصولين بـ `|`:\nمثال: `.اضف_رد السلام عليكم | وعليكم السلام 🌹`');
       }
       const [trigger, response] = parts;
+      const myBotNum = String(sock.user?.id || sock.authState?.creds?.me?.id || '').split(':')[0].replace(/\D/g, '') || 'main';
       db.groups[jid] ??= {};
-      db.groups[jid].autoReplies ??= {};
-      db.groups[jid].autoReplies[trigger.toLowerCase()] = response;
+      db.groups[jid].autoRepliesByBot ??= {};
+      db.groups[jid].autoRepliesByBot[myBotNum] ??= {};
+      db.groups[jid].autoRepliesByBot[myBotNum][trigger.toLowerCase()] = response;
       save();
-      return reply(`✅ *تمت إضافة الرد التلقائي بنجاح!*\n🔑 الكلمة: *${trigger}*\n💬 الرد: *${response}*`);
+      return reply(`✅ *تمت إضافة الرد لهذا الجروب وهذا البوت فقط!*\n🔑 الكلمة: *${trigger}*\n💬 الرد: *${response}*`);
     }
   },
 
@@ -82,12 +84,15 @@ export default [
     usage: ['.حذف_رد <الكلمة>'],
     admin: true,
     group: true,
-    async run({ jid, text, reply }) {
+    async run({ sock, jid, text, reply }) {
       const key = (text || '').trim().toLowerCase();
       if (!key) return reply('💡 اكتب الكلمة المراد حذف ردها: `.حذف_رد السلام عليكم`');
-      const map = db.groups[jid]?.autoReplies || {};
-      if (!map[key]) return reply(`❌ لا يوجد رد تلقائي مسجل لكلمة "${text}".`);
-      delete map[key];
+      const myBotNum = String(sock.user?.id || sock.authState?.creds?.me?.id || '').split(':')[0].replace(/\D/g, '') || 'main';
+      const botMap = db.groups[jid]?.autoRepliesByBot?.[myBotNum] || {};
+      const legacyMap = db.groups[jid]?.autoReplies || {};
+      if (botMap[key]) delete botMap[key];
+      else if (legacyMap[key]) delete legacyMap[key];
+      else return reply(`❌ لا يوجد رد تلقائي مسجل لكلمة "${text}".`);
       save();
       return reply(`🗑️ تم حذف الرد التلقائي لكلمة *${text}* بنجاح.`);
     }
@@ -99,8 +104,10 @@ export default [
     desc: 'عرض جميع الردود التلقائية المسجلة في هذه المجموعة',
     usage: ['.الردود'],
     group: true,
-    async run({ jid, reply }) {
-      const entries = Object.entries(db.groups[jid]?.autoReplies || {});
+    async run({ sock, jid, reply }) {
+      const myBotNum = String(sock.user?.id || sock.authState?.creds?.me?.id || '').split(':')[0].replace(/\D/g, '') || 'main';
+      const botMap = db.groups[jid]?.autoRepliesByBot?.[myBotNum] || {};
+      const entries = Object.entries(Object.keys(botMap).length ? botMap : (db.groups[jid]?.autoReplies || {}));
       if (!entries.length) {
         return reply('📭 لا توجد ردود تلقائية مخصصة في هذه المجموعة بعد.\n💡 للأدمن: `.اضف_رد الكلمة | الرد`');
       }

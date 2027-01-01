@@ -439,9 +439,13 @@ export async function handle(sock, m) {
   const isBotSelf = Boolean(m.key.fromMe || (myBotNum && sn.some(n => n === myBotNum || resolvePhone(n) === myBotNum)));
   if (!isOwner && Array.isArray(db.settings?.pausedSubBots) && myBotNum && db.settings.pausedSubBots.includes(myBotNum)) return;
   const botReplyMode = (myBotNum && db.settings?.botReplyMode?.[myBotNum]) || 'all';
+  const groupBotMode = (isGroup && myBotNum && db.settings?.botGroupReplyMode?.[myBotNum]?.[jid]) || null;
+  const effectiveMode = groupBotMode || botReplyMode;
   if (!isBotSelf && !isOwner) {
-    if (botReplyMode === 'self') return;
-    if (botReplyMode === 'admins' && (!isGroup || !isAdmin)) return;
+    if (effectiveMode === 'self') return;
+    if (effectiveMode === 'admins' && (!isGroup || !isAdmin)) return;
+    if (effectiveMode === 'private' && isGroup) return;
+    if (effectiveMode === 'group' && !isGroup) return;
   }
   if (isGroup && isCmd && (db.settings.antiConflict || g?.antiConflict) && m.key?.id) {
     global.__antiConflictHandled ??= new Set();
@@ -1029,15 +1033,20 @@ export async function handle(sock, m) {
     }
   }
 
-  // ===== الردود التلقائية المخصصة المضافة يدوياً عبر (.اضف_رد) =====
-  if (!isCmd && isGroup && g?.autoReplies && !m.key.fromMe && text) {
-    const tLow = text.trim().toLowerCase();
-    const tNorm = normAr(text);
-    for (const [trig, resp] of Object.entries(g.autoReplies)) {
-      if (!trig || !resp) continue;
-      const trLow = String(trig).trim().toLowerCase();
-      if (tLow === trLow || tNorm === normAr(trLow)) {
-        return reply(resp);
+  // ===== الردود التلقائية المخصصة المضافة يدوياً عبر (.اضف_رد) — معزولة لكل بوت ولكل جروب =====
+  if (!isCmd && isGroup && !m.key.fromMe && text) {
+    const botReplies = (myBotNum && g?.autoRepliesByBot?.[myBotNum]) || null;
+    const legacyReplies = isMainBot ? (g?.autoReplies || null) : null;
+    const activeReplies = (botReplies && Object.keys(botReplies).length) ? botReplies : legacyReplies;
+    if (activeReplies) {
+      const tLow = text.trim().toLowerCase();
+      const tNorm = normAr(text);
+      for (const [trig, resp] of Object.entries(activeReplies)) {
+        if (!trig || !resp) continue;
+        const trLow = String(trig).trim().toLowerCase();
+        if (tLow === trLow || tNorm === normAr(trLow)) {
+          return reply(resp);
+        }
       }
     }
   }
