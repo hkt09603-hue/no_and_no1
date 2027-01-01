@@ -129,7 +129,7 @@ export default [
         return reply('🛑 تم *إيقاف* كاشف الرسائل المحذوفة في هذه المجموعة.');
       }
 
-      const status = g.antidelete !== false ? 'مفعّل 🟢' : 'معطّل 🔴';
+      const status = g.antidelete === true ? 'مفعّل 🟢' : 'معطّل 🔴';
       const recent = getDeletedMessages(jid, 5);
       const recentTxt = recent.length
         ? '\n\n🗑️ *آخر الرسائل المحذوفة المرصودة:*\n' + recent.map((r, i) => `${i + 1}. @${r.senderNum} (${r.timeStr}): "${r.text}"`).join('\n')
