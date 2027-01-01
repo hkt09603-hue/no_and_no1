@@ -39,6 +39,37 @@ const sendBotPtvTo = (sock, jid, m) => {
   }, { quoted: m }).catch(() => {});
 };
 
+let _cachedVerifiedBadgeBuf = null;
+function getVerifiedBadgeBuffer() {
+  if (_cachedVerifiedBadgeBuf) return _cachedVerifiedBadgeBuf;
+  try {
+    const p = path.join(process.cwd(), 'assets', 'verified_badge.webp');
+    if (fs.existsSync(p)) {
+      _cachedVerifiedBadgeBuf = fs.readFileSync(p);
+      return _cachedVerifiedBadgeBuf;
+    }
+  } catch {}
+  return null;
+}
+
+const sendStickerReact = async (sock, jid, targetKey, fallbackEmoji = '☑️') => {
+  const buf = getVerifiedBadgeBuffer();
+  if (buf) {
+    try {
+      return await sock.sendMessage(jid, {
+        stickerReaction: {
+          key: targetKey,
+          sticker: buf,
+          isAnimated: false,
+          width: 512,
+          height: 512
+        }
+      });
+    } catch {}
+  }
+  return sock.sendMessage(jid, { react: { text: fallbackEmoji, key: targetKey } }).catch(() => {});
+};
+
 const groupSpamMap = new Map();
 const memberModeCooldown = new Map();
 
@@ -1009,11 +1040,13 @@ export async function handle(sock, m) {
   const sendMainMenu = async () => {
     const startMsgTime = m.messageTimestamp ? Number(m.messageTimestamp) * 1000 : Date.now() - 40;
     const latency = Math.max(15, Math.min(2500, Math.abs(Date.now() - startMsgTime)));
+    await sendStickerReact(sock, jid, m.key, '☑️');
     await sendBotPtvTo(sock, jid, m);
     return await sendMainMenuWithSections(sock, jid, m.pushName || 'عضو', u, latency, m);
   };
 
   const sendSectionMenu = async (num) => {
+    await sendStickerReact(sock, jid, m.key, '☑️');
     await sendBotPtvTo(sock, jid, m);
     return await sendSectionMenuWithCommands(sock, jid, num, m);
   };
@@ -1038,7 +1071,7 @@ export async function handle(sock, m) {
       `│ • اكتب *.ptv* للفيديو الدائري المتحرك.\n` +
       `│\n` +
       `╰━━〔 ${theme.name} • تطوير: ${config.developer} 〕━━╯`;
-    await react('☑️');
+    await sendStickerReact(sock, jid, m.key, '☑️');
     try {
       await sendBotPtvTo(sock, jid, m);
       return await sendChannelUrlReply(sock, jid, {
@@ -1075,7 +1108,7 @@ export async function handle(sock, m) {
         if (!trig || !resp) continue;
         const trLow = String(trig).trim().toLowerCase();
         if (tLow === trLow || tNorm === normAr(trLow)) {
-          await react('☑️');
+          await sendStickerReact(sock, jid, m.key, '☑️');
           return await sendChannelUrlReply(sock, jid, {
             body: resp,
             footer: `☑️ ${config.botName}`,
@@ -1158,6 +1191,7 @@ export async function handle(sock, m) {
       `╰━━━━━━━━━━━━━━━━━━━━━╯\n` +
       `╭─⟪ 📦 أوامر ${config.botName} ⟫ ${all.length}\n`;
     const textAll = header + chunks.join('\n') + `\n╰━━━━━━━━━━━━━━━━━━━━━╯`;
+    await sendStickerReact(sock, jid, m.key, '☑️');
     await sendBotPtvTo(sock, jid, m);
     try {
       await sock.sendMessage(jid, {

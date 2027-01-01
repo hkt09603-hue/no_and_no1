@@ -9,7 +9,7 @@
   },
   "dependencies": {
     "@ffmpeg-installer/ffmpeg": "^1.1.0",
-    "@whiskeysockets/baileys": "6.7.22",
+    "@whiskeysockets/baileys": "^7.4.0",
     "dotenv": "^16.4.5",
     "ffmpeg-static": "^5.2.0",
     "msedge-tts": "^2.1.1",

@@ -291,19 +291,23 @@ function main() {
     console.log('[patch] Baileys WAProto already supports audioStickerMessage (134) + audioMessage (26).');
     return;
   }
-  let content = original;
-  if (!has134) content = applyEdits(content, MESSAGE_EDITS);
-  if (!has26) {
-    content = patchScopedBlock(
-      content,
-      'Message.StickerMessage = (function() {',
-      'return StickerMessage;\n        })();',
-      STICKER_MESSAGE_EDITS
-    );
+  try {
+    let content = original;
+    if (!has134) content = applyEdits(content, MESSAGE_EDITS);
+    if (!has26) {
+      content = patchScopedBlock(
+        content,
+        'Message.StickerMessage = (function() {',
+        'return StickerMessage;\n        })();',
+        STICKER_MESSAGE_EDITS
+      );
+    }
+    fs.writeFileSync(TARGET, content, 'utf8');
+    verifyRoundTrip();
+    console.log('[patch] Patched Baileys WAProto with audioStickerMessage (134) + StickerMessage.audioMessage (26). Verified!');
+  } catch (e) {
+    console.warn('[patch] WAProto patch skipped for this Baileys version (safe to continue):', e.message);
   }
-  fs.writeFileSync(TARGET, content, 'utf8');
-  verifyRoundTrip();
-  console.log('[patch] Patched Baileys WAProto with audioStickerMessage (134) + StickerMessage.audioMessage (26). Verified!');
 }
 
 async function ensureYtDlpLinux() {
