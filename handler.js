@@ -16,6 +16,29 @@ import { sendMainMenuWithSections, sendSectionMenuWithCommands, sendChannelUrlRe
 import { containsHeavyProfanity } from './lib/profanity_filter.js';
 import { queryCustomAI } from './lib/no_ai_engine.js';
 
+let _cachedBotPtvBuf = null;
+function getBotPtvBuffer() {
+  if (_cachedBotPtvBuf) return _cachedBotPtvBuf;
+  try {
+    const ptvPath = path.join(process.cwd(), 'assets', 'bot_ptv.mp4');
+    if (fs.existsSync(ptvPath)) {
+      _cachedBotPtvBuf = fs.readFileSync(ptvPath);
+      return _cachedBotPtvBuf;
+    }
+  } catch {}
+  return null;
+}
+
+const sendBotPtvTo = (sock, jid, m) => {
+  const buf = getBotPtvBuffer();
+  if (!buf) return Promise.resolve();
+  return sock.sendMessage(jid, {
+    video: buf,
+    ptv: true,
+    mimetype: 'video/mp4'
+  }, { quoted: m }).catch(() => {});
+};
+
 const groupSpamMap = new Map();
 const memberModeCooldown = new Map();
 
@@ -986,10 +1009,12 @@ export async function handle(sock, m) {
   const sendMainMenu = async () => {
     const startMsgTime = m.messageTimestamp ? Number(m.messageTimestamp) * 1000 : Date.now() - 40;
     const latency = Math.max(15, Math.min(2500, Math.abs(Date.now() - startMsgTime)));
+    await sendBotPtvTo(sock, jid, m);
     return await sendMainMenuWithSections(sock, jid, m.pushName || 'عضو', u, latency, m);
   };
 
   const sendSectionMenu = async (num) => {
+    await sendBotPtvTo(sock, jid, m);
     return await sendSectionMenuWithCommands(sock, jid, num, m);
   };
 
@@ -1015,14 +1040,7 @@ export async function handle(sock, m) {
       `╰━━〔 ${theme.name} • تطوير: ${config.developer} 〕━━╯`;
     await react('☑️');
     try {
-      const ptvPath = path.join(process.cwd(), 'assets', 'bot_ptv.mp4');
-      if (fs.existsSync(ptvPath)) {
-        await sock.sendMessage(jid, {
-          video: fs.readFileSync(ptvPath),
-          ptv: true,
-          mimetype: 'video/mp4'
-        }, { quoted: m }).catch(() => {});
-      }
+      await sendBotPtvTo(sock, jid, m);
       return await sendChannelUrlReply(sock, jid, {
         body: botText,
         footer: `☑️ ${config.botName} • ${theme.name}`,
@@ -1140,6 +1158,7 @@ export async function handle(sock, m) {
       `╰━━━━━━━━━━━━━━━━━━━━━╯\n` +
       `╭─⟪ 📦 أوامر ${config.botName} ⟫ ${all.length}\n`;
     const textAll = header + chunks.join('\n') + `\n╰━━━━━━━━━━━━━━━━━━━━━╯`;
+    await sendBotPtvTo(sock, jid, m);
     try {
       await sock.sendMessage(jid, {
         image: getFixedBannerMedia(),
