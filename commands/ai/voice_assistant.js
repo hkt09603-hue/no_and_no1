@@ -5,6 +5,7 @@
 import https from 'https';
 import http from 'http';
 import { safeSendAudio } from '../../lib/utils.js';
+import { synthesizeEdgeTTS, getUserVoice } from '../../lib/tts.js';
 import config from '../../config.js';
 
 async function fetchAIText(prompt) {
@@ -96,13 +97,17 @@ export default [
   {
     name: 'انطق',
     aliases: ['نطق', 'tts', 'قول'],
-    desc: 'تحويل أي نص تكتبه إلى رسالة صوتية (PTT) بصوت نقي',
-    async run({ sock, jid, m, args, restText, reply }) {
-      const text = restText || args.join(' ');
-      if (!text) return reply('اكتب النص المراد نطقه.\nمثال: *.انطق مرحباً بكم في بوت نو اند نو*');
+    desc: 'تحويل أي نص تكتبه إلى رسالة صوتية (PTT) بصوت عربي واقعي بشري',
+    async run({ sock, jid, m, sender, args, restText, quotedText, reply }) {
+      const text = (restText || args.join(' ') || quotedText || '').trim();
+      if (!text) return reply('🎙️ اكتب النص المراد نطقه (أو رد على رسالة).\nمثال: *.قول مرحباً بكم في بوت نو اند نو*');
 
       try {
-        const audioBuf = await getGoogleTTS(text, 'ar');
+        const voice = getUserVoice(sender || jid) || 'ar-EG-ShakirNeural';
+        let audioBuf = await synthesizeEdgeTTS(text, voice);
+        if (!audioBuf || audioBuf.length < 500) {
+          audioBuf = await getGoogleTTS(text, 'ar');
+        }
         await safeSendAudio(sock, jid, audioBuf, { ptt: true }, m);
       } catch (e) {
         reply(`❌ فشل تحويل النص لصوت: ${e.message}`);
