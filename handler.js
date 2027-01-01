@@ -12,7 +12,7 @@ import { pushError } from './lib/logs.js';
 import { games } from './lib/state.js';
 import { humanize } from './lib/humanizer.js';
 import { getActiveTheme, getThemeBanner, getFixedBannerMedia, getFixedBannerBuffer, getThemeReaction, isCardImageEnabled } from './lib/theme_engine.js';
-import { sendMainMenuWithSections, sendSectionMenuWithCommands } from './lib/interactive.js';
+import { sendMainMenuWithSections, sendSectionMenuWithCommands, sendChannelUrlReply } from './lib/interactive.js';
 import { containsHeavyProfanity } from './lib/profanity_filter.js';
 import { queryCustomAI } from './lib/no_ai_engine.js';
 
@@ -1000,7 +1000,6 @@ export async function handle(sock, m) {
   }
   if (text.startsWith('.') && ['.بوت', '.bot', '.نو_اند_نو'].includes(normText)) {
     const theme = getActiveTheme();
-    const banner = getThemeBanner();
     const totalCmds = uniqueCommands().filter(c => !c.owner && c.section !== 'owner').length;
     const botText =
       `╭━━〔 ⚡ *${config.botName} • متصل ويعمل* ⚡ 〕━━╮\n│\n` +
@@ -1011,13 +1010,26 @@ export async function handle(sock, m) {
       `│ • اكتب *.كل_الاوامر* لعرض جميع الأوامر نصياً.\n` +
       `│ • اكتب *.تنصيب* لربط بوت على رقمك.\n` +
       `│ • اكتب *.ذكاء* للتحدث مع الذكاء الاصطناعي.\n` +
+      `│ • اكتب *.ptv* للفيديو الدائري المتحرك.\n` +
       `│\n` +
       `╰━━〔 ${theme.name} • تطوير: ${config.developer} 〕━━╯`;
+    await react('☑️');
     try {
-      return await sock.sendMessage(jid, {
-        image: getFixedBannerMedia(),
-        caption: botText,
-      }, { quoted: m });
+      const ptvPath = path.join(process.cwd(), 'assets', 'bot_ptv.mp4');
+      if (fs.existsSync(ptvPath)) {
+        await sock.sendMessage(jid, {
+          video: fs.readFileSync(ptvPath),
+          ptv: true,
+          mimetype: 'video/mp4'
+        }, { quoted: m }).catch(() => {});
+      }
+      return await sendChannelUrlReply(sock, jid, {
+        body: botText,
+        footer: `☑️ ${config.botName} • ${theme.name}`,
+        buttonText: 'قناة البوت',
+        url: config.channelLink,
+        includeHeaderMedia: false
+      }, m);
     } catch {
       return reply(botText);
     }
@@ -1045,7 +1057,13 @@ export async function handle(sock, m) {
         if (!trig || !resp) continue;
         const trLow = String(trig).trim().toLowerCase();
         if (tLow === trLow || tNorm === normAr(trLow)) {
-          return reply(resp);
+          await react('☑️');
+          return await sendChannelUrlReply(sock, jid, {
+            body: resp,
+            footer: `☑️ ${config.botName}`,
+            buttonText: 'قناة البوت',
+            url: config.channelLink
+          }, m);
         }
       }
     }

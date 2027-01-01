@@ -85,20 +85,32 @@ export default [
   {
     name: 'فيديو_دائري',
     aliases: ['دائري', 'ptv', 'فيديو_ملاحظة'],
-    desc: 'تحويل أي فيديو ترد عليه إلى رسالة فيديو دائرية فورية (ميزة واتساب الجديدة)',
-    usage: ['رد على فيديو قصير واكتب: .فيديو_دائري'],
+    desc: 'إرسال فيديو دائري متحرك (PTV) أو تحويل أي فيديو ترد عليه إلى رسالة دائرية',
+    usage: ['.ptv', 'رد على فيديو قصير واكتب: .فيديو_دائري'],
     async run({ sock, jid, m, getMedia, reply, react }) {
-      const media = await getMedia(['videoMessage']);
-      if (!media || !media.buffer) {
-        return reply('🎥 *لتحويل فيديو إلى رسالة دائرية:*\nقم بالرد على أي فيديو واكتب: *.فيديو_دائري*');
-      }
+      const media = await getMedia(['videoMessage']).catch(() => null);
       await react('⭕');
       try {
-        await sock.sendMessage(jid, {
-          video: media.buffer,
-          ptv: true,
-          mimetype: media.mime || 'video/mp4'
-        }, { quoted: m });
+        if (media && media.buffer) {
+          await sock.sendMessage(jid, {
+            video: media.buffer,
+            ptv: true,
+            mimetype: media.mime || 'video/mp4'
+          }, { quoted: m });
+          return;
+        }
+        const fs = await import('fs');
+        const path = await import('path');
+        const ptvPath = path.join(process.cwd(), 'assets', 'bot_ptv.mp4');
+        if (fs.existsSync(ptvPath)) {
+          await sock.sendMessage(jid, {
+            video: fs.readFileSync(ptvPath),
+            ptv: true,
+            mimetype: 'video/mp4'
+          }, { quoted: m });
+          return;
+        }
+        return reply('🎥 *لتحويل فيديو إلى رسالة دائرية:*\nقم بالرد على أي فيديو واكتب: *.فيديو_دائري*');
       } catch (e) {
         return reply('❌ تعذر إرسال الفيديو الدائري: ' + e.message);
       }
