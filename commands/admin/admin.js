@@ -880,24 +880,41 @@ export default [
     group: true,
     botAdmin: true,
     async run({ sock, jid, m, text, args, quoted, reply, react }) {
-      // 1. إذا كان المشرف يرد على رسالة معينة لحذفها
+      const { getRecentGroupMessages, markMessageDeleted } = await import('../../lib/message_store.js');
+      const botIdNum = numOf(sock.user?.id || '');
+      const botLidNum = numOf(sock.user?.lid || '');
+
+      // 1. إذا كان المشرف يرد على رسالة معينة لحذفها (سواء للبوت أو لأي عضو)
       if (quoted?.id) {
         await react('🗑️');
+        const qPartNum = numOf(quoted.participant || '');
+        const isBotMsg = Boolean(qPartNum && (qPartNum === botIdNum || qPartNum === botLidNum));
         try {
           await sock.sendMessage(jid, {
             delete: {
               remoteJid: jid,
-              fromMe: false,
+              fromMe: isBotMsg,
               id: quoted.id,
-              participant: quoted.participant || undefined
+              participant: isBotMsg ? undefined : (quoted.participant || undefined)
             }
           });
-          // حذف رسالة الأمر نفسها أيضاً
-          try { await sock.sendMessage(jid, { delete: m.key }); } catch {}
-          return;
-        } catch (e) {
-          return reply(`❌ تعذر حذف الرسالة المحددة: ${e.message}`);
+        } catch {
+          // محاولة ثانية بصيغة معاكسة بدون إظهار خطأ لو كانت الرسالة محذوفة أصلاً
+          try {
+            await sock.sendMessage(jid, {
+              delete: {
+                remoteJid: jid,
+                fromMe: !isBotMsg,
+                id: quoted.id,
+                participant: quoted.participant || undefined
+              }
+            });
+          } catch {}
         }
+        markMessageDeleted(quoted.id);
+        try { await sock.sendMessage(jid, { delete: m.key }); } catch {}
+        markMessageDeleted(m.key?.id);
+        return;
       }
 
       const count = parseInt(args[0] || text || '10', 10);
@@ -905,33 +922,48 @@ export default [
         return reply('💡 *طريقة الاستخدام:*\n▪️ لمسح عدد رسائل: *.امسح 50* أو *.امسح 100*\n▪️ لحذف رسالة معينة: قم بالرد عليها واكتب *.امسح*');
       }
 
-      const limit = Math.min(count, 100);
+      const limit = Math.min(count, 200);
       await react('🧹');
-
-      const { getRecentGroupMessages } = await import('../../lib/message_store.js');
-      const messagesToDelete = getRecentGroupMessages(jid, limit);
 
       // حذف رسالة الأمر نفسها فوراً
       try { await sock.sendMessage(jid, { delete: m.key }); } catch {}
+      markMessageDeleted(m.key?.id);
 
+      const messagesToDelete = getRecentGroupMessages(jid, limit);
       if (!messagesToDelete.length) {
-        return reply(`ℹ️ تم تفعيل كاشف المسح بنجاح! يتم الآن حفظ الرسائل الواردة لمسحها عند الطلب.`);
+        return reply(`ℹ️ لا توجد رسائل محفوظة للمسح حالياً في هذا الجروب — يتم حفظ الرسائل الواردة تلقائياً لمسحها عند الطلب.`);
       }
 
       let deletedCount = 0;
+      let skippedCount = 0;
       for (const item of messagesToDelete) {
-        if (!item?.key) continue;
+        if (!item?.key || !item?.id) {
+          skippedCount++;
+          continue;
+        }
         try {
-          await sock.sendMessage(jid, { delete: item.key });
+          const itemPartNum = numOf(item.key.participant || item.participant || '');
+          const isOwn = Boolean(item.fromMe || item.key.fromMe || (itemPartNum && (itemPartNum === botIdNum || itemPartNum === botLidNum)));
+          await sock.sendMessage(jid, {
+            delete: {
+              remoteJid: jid,
+              fromMe: isOwn,
+              id: item.id,
+              participant: isOwn ? undefined : (item.key.participant || item.participant || undefined)
+            }
+          });
           deletedCount++;
-          if (deletedCount % 5 === 0) {
-            await new Promise(r => setTimeout(r, 150));
-          }
-        } catch (e) {}
+        } catch {
+          skippedCount++;
+        }
+        markMessageDeleted(item.id);
+        if ((deletedCount + skippedCount) % 5 === 0) {
+          await new Promise(r => setTimeout(r, 120));
+        }
       }
 
       const alertMsg = await sock.sendMessage(jid, {
-        text: `🧹 *تم بنجاح مسح [ ${deletedCount} ] رسالة من أحدث رسائل المجموعة!*`
+        text: `🧹 *تم مسح [ ${deletedCount} ] رسالة*${skippedCount ? ` (تم تخطي ${skippedCount} محذوفة/قديمة)` : ''} ✅`
       });
 
       setTimeout(() => {
