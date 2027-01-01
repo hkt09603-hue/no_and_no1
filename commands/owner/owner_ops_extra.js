@@ -248,8 +248,7 @@ export default [
       const botLid = String(sock.user?.lid || '').split(':')[0].replace(/\D/g, '');
 
       const links = [];
-      let notAdminCount = 0;
-      let failedCount = 0;
+      const noLinkGroups = [];
 
       for (const meta of groups) {
         const gid = meta?.id;
@@ -259,58 +258,62 @@ export default [
           const ids = [p.id, p.jid, p.lid, p.phoneNumber].filter(Boolean).map(x => String(x).split(':')[0].split('@')[0].replace(/\D/g, ''));
           return (botId && ids.includes(botId)) || (botLid && ids.includes(botLid));
         });
+        const isAdmin = Boolean(botPart?.admin);
 
-        if (!botPart?.admin) {
-          notAdminCount++;
-          continue;
-        }
-
+        // نحاول سحب الرابط من كل الجروبات (أدمن أو عضو)
+        let code = null;
         try {
-          const code = await sock.groupInviteCode(gid);
-          if (code) {
-            links.push({
-              name: meta.subject || gid,
-              count: parts.length,
-              link: `https://chat.whatsapp.com/${code}`
-            });
-          } else {
-            failedCount++;
-          }
-        } catch {
-          failedCount++;
+          code = await sock.groupInviteCode(gid);
+        } catch {}
+
+        if (code) {
+          links.push({
+            name: meta.subject || gid,
+            count: parts.length,
+            role: isAdmin ? 'مشرف' : 'عضو',
+            link: `https://chat.whatsapp.com/${code}`
+          });
+        } else {
+          noLinkGroups.push({
+            name: meta.subject || gid,
+            count: parts.length,
+            role: isAdmin ? 'مشرف' : 'عضو',
+            gid
+          });
         }
-        await new Promise(r => setTimeout(r, 200));
+        await new Promise(r => setTimeout(r, 180));
       }
 
-      if (!links.length) {
-        await react('ℹ️');
-        return reply(
-          `📭 لم يتم سحب أي روابط.\n` +
-          `📊 إجمالي الجروبات: *${groups.length}*\n` +
-          `🔒 بدون صلاحية إشراف: *${notAdminCount}*\n` +
-          `⚠️ تعذر جلب الرابط: *${failedCount}*`
-        );
-      }
-
-      const textLines = links.map((g, i) => `${i + 1}. *${g.name}* (${g.count} عضو)\n${g.link}`).join('\n\n');
       const header =
-        `╭━━━〔 🔗 *روابط الجروبات (${links.length})* 〕━━━╮\n` +
-        `│ 📊 إجمالي الجروبات: *${groups.length}*\n` +
-        `│ ✅ تم سحب: *${links.length}* رابط\n` +
-        `│ 🔒 بدون إشراف: *${notAdminCount}*\n` +
-        `${failedCount ? `│ ⚠️ فشل: *${failedCount}*\n` : ''}` +
+        `╭━━━〔 🔗 *كل الجروبات والروابط (${groups.length})* 〕━━━╮\n` +
+        `│ ✅ تم سحب الرابط: *${links.length}* جروب\n` +
+        `│ 🔒 بدون رابط (مرفوض من واتساب): *${noLinkGroups.length}* جروب\n` +
         `╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`;
 
+      const withLinksTxt = links.map((g, i) => `${i + 1}. *${g.name}* (${g.count} عضو | ${g.role})\n${g.link}`).join('\n\n');
+      const withoutLinksTxt = noLinkGroups.length
+        ? `\n\n─── *جروبات لم يسمح واتساب بسحب رابطها (تحتاج إشراف):* ───\n` +
+          noLinkGroups.map((g, i) => `${i + 1}. *${g.name}* (${g.count} عضو | ${g.role}) — \`${g.gid}\``).join('\n')
+        : '';
+
+      const fullText = `${withLinksTxt}${withoutLinksTxt}`.trim();
       await react('✅');
-      if (textLines.length <= 3200) {
-        return reply(`${header}\n\n${textLines}`);
+      if (fullText.length <= 3200) {
+        return reply(`${header}\n\n${fullText}`);
       }
 
-      const fileContent = links.map((g, i) => `${i + 1}. ${g.name} (${g.count} عضو)\n${g.link}`).join('\n\n');
+      const fileContent =
+        `=== الجروبات التي تم سحب رابطها (${links.length}) ===\n\n` +
+        links.map((g, i) => `${i + 1}. ${g.name} (${g.count} عضو | ${g.role})\n${g.link}`).join('\n\n') +
+        (noLinkGroups.length
+          ? `\n\n=== جروبات بدون رابط متاح (${noLinkGroups.length}) ===\n\n` +
+            noLinkGroups.map((g, i) => `${i + 1}. ${g.name} (${g.count} عضو | ${g.role}) | ${g.gid}`).join('\n')
+          : '');
+
       await sock.sendMessage(jid, {
         document: Buffer.from(fileContent, 'utf8'),
         mimetype: 'text/plain; charset=utf-8',
-        fileName: `group_links_${links.length}.txt`,
+        fileName: `all_groups_links_${groups.length}.txt`,
         caption: header
       });
     }
