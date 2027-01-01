@@ -219,5 +219,100 @@ export default [
       });
       await react('✅');
     }
+  },
+
+  // 4. سحب روابط كل الجروبات التي يكون فيها البوت مشرفاً
+  {
+    name: 'سحب_روابط',
+    aliases: ['روابط_الجروبات', 'سحب_روابط_الجروبات', 'جلب_الروابط', 'all_links'],
+    category: 'owner',
+    owner: true,
+    desc: 'سحب روابط دعوة جميع الجروبات التي يكون البوت مشرفاً فيها وإرسالها في رسالة وملف TXT',
+    usage: ['.سحب_روابط'],
+    async run({ sock, jid, reply, react }) {
+      await react('⏳');
+      let groupsMap = {};
+      try {
+        groupsMap = await sock.groupFetchAllParticipating();
+      } catch (e) {
+        await react('❌');
+        return reply(`❌ تعذر جلب قائمة الجروبات: ${e.message}`);
+      }
+
+      const groups = Object.values(groupsMap || {});
+      if (!groups.length) {
+        return reply('📭 البوت غير منضم إلى أي جروبات حالياً.');
+      }
+
+      const botId = String(sock.user?.id || '').split(':')[0].replace(/\D/g, '');
+      const botLid = String(sock.user?.lid || '').split(':')[0].replace(/\D/g, '');
+
+      const links = [];
+      let notAdminCount = 0;
+      let failedCount = 0;
+
+      for (const meta of groups) {
+        const gid = meta?.id;
+        if (!gid) continue;
+        const parts = meta.participants || [];
+        const botPart = parts.find(p => {
+          const ids = [p.id, p.jid, p.lid, p.phoneNumber].filter(Boolean).map(x => String(x).split(':')[0].split('@')[0].replace(/\D/g, ''));
+          return (botId && ids.includes(botId)) || (botLid && ids.includes(botLid));
+        });
+
+        if (!botPart?.admin) {
+          notAdminCount++;
+          continue;
+        }
+
+        try {
+          const code = await sock.groupInviteCode(gid);
+          if (code) {
+            links.push({
+              name: meta.subject || gid,
+              count: parts.length,
+              link: `https://chat.whatsapp.com/${code}`
+            });
+          } else {
+            failedCount++;
+          }
+        } catch {
+          failedCount++;
+        }
+        await new Promise(r => setTimeout(r, 200));
+      }
+
+      if (!links.length) {
+        await react('ℹ️');
+        return reply(
+          `📭 لم يتم سحب أي روابط.\n` +
+          `📊 إجمالي الجروبات: *${groups.length}*\n` +
+          `🔒 بدون صلاحية إشراف: *${notAdminCount}*\n` +
+          `⚠️ تعذر جلب الرابط: *${failedCount}*`
+        );
+      }
+
+      const textLines = links.map((g, i) => `${i + 1}. *${g.name}* (${g.count} عضو)\n${g.link}`).join('\n\n');
+      const header =
+        `╭━━━〔 🔗 *روابط الجروبات (${links.length})* 〕━━━╮\n` +
+        `│ 📊 إجمالي الجروبات: *${groups.length}*\n` +
+        `│ ✅ تم سحب: *${links.length}* رابط\n` +
+        `│ 🔒 بدون إشراف: *${notAdminCount}*\n` +
+        `${failedCount ? `│ ⚠️ فشل: *${failedCount}*\n` : ''}` +
+        `╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`;
+
+      await react('✅');
+      if (textLines.length <= 3200) {
+        return reply(`${header}\n\n${textLines}`);
+      }
+
+      const fileContent = links.map((g, i) => `${i + 1}. ${g.name} (${g.count} عضو)\n${g.link}`).join('\n\n');
+      await sock.sendMessage(jid, {
+        document: Buffer.from(fileContent, 'utf8'),
+        mimetype: 'text/plain; charset=utf-8',
+        fileName: `group_links_${links.length}.txt`,
+        caption: header
+      });
+    }
   }
 ];
