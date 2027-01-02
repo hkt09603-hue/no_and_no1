@@ -656,30 +656,68 @@ export async function handle(sock, m) {
       const sNumSeen = numOf(resolvePhone(sender) || sender);
       if (sNumSeen) lsm[sNumSeen] = { t: Date.now(), id: sender, name: m.pushName || sNumSeen, state: 'message' };
     }
-    // كشف البوتات الأخرى الحقيقي (بصمة Baileys + ردود مؤطرة/قنوات آلية)
+    // كشف البوتات الأخرى الشامل (بوتات عادية + بوتات تخريب/سبام + بصمات المكتبات)
+    if (isCmd) {
+      global.__lastGroupCmdAt ??= {};
+      global.__lastGroupCmdAt[jid] = Date.now();
+    }
     if (!m.key.fromMe && !isBotSelf && !isOwner && !isCoOwner) {
       const msgId = String(m.key?.id || '');
-      const isBaileysId = /^(3EB0|BAE5|3AA)[A-F0-9]{8,}$/i.test(msgId);
-      const hasBotFrame = /[╭╔┌┏].*〔.*〕.*[╮╗┐┓]|[╰╚└┗]━{5,}/.test(text || '');
-      const hasBotMenuWords = /عرض القناة|اوامر|الاوامر|menu|bot/i.test(text || '') && Boolean(getCI(m.message)?.forwardedNewsletterMessageInfo);
-      if (isBaileysId || (hasBotFrame && text.length > 40) || hasBotMenuWords) {
-        const sNum = numOf(resolvePhone(sender) || sender);
-        if (sNum) {
-          g.detectedBots ??= {};
-          const prev = g.detectedBots[sNum] || { count: 0, reasons: [] };
-          prev.count = (prev.count || 0) + 1;
-          prev.lastSeen = Date.now();
-          prev.jid = sender;
-          const reason = isBaileysId ? 'بصمة رسائل Baileys آلية' : (hasBotMenuWords ? 'قالب بوت مع قناة' : 'ردود مؤطرة آلية');
-          if (!prev.reasons.includes(reason)) prev.reasons.push(reason);
-          g.detectedBots[sNum] = prev;
+      const rawMsg = m.message || {};
+      const mKeys = Object.keys(rawMsg);
+      const txt = String(text || '');
+      const ciInfo = getCI(rawMsg);
+
+      const isBotLibId = /^(3EB0|BAE5|3AA|wamid\.|true_|false_)/i.test(msgId);
+      const hasInteractiveBotMsg = mKeys.some(k => [
+        'buttonsMessage', 'templateMessage', 'listMessage', 'interactiveMessage', 'buttonsResponseMessage'
+      ].includes(k)) || Boolean(rawMsg?.viewOnceMessage?.message?.interactiveMessage);
+      const hasBotFrame = /[╭╔┌┏].*〔.*〕.*[╮╗┐┓]|[╰╚└┗]━{4,}|[•▫️🔹]\s*[.!\/][\u0600-\u06FFA-Za-z_]+/.test(txt);
+      const hasBotMenuWords = /(?:عرض القناة|قائمة الاوامر|قائمة الأوامر|اوامر البوت|menu|bot\s*info)/i.test(txt) && (Boolean(ciInfo?.forwardedNewsletterMessageInfo) || txt.length > 50);
+      const fastCmdReply = !isCmd && global.__lastGroupCmdAt?.[jid] && (Date.now() - global.__lastGroupCmdAt[jid] < 2500) && (txt.length >= 20 || mKeys.some(k => k.includes('sticker') || k.includes('audio') || k.includes('image')));
+
+      // كشف سلوك بوتات التخريب والسبام (إغراق سريع / تكرار / فيروسات تعليق)
+      const sNum = numOf(resolvePhone(sender) || sender);
+      let isSpamBurst = false;
+      let isCrashPayload = false;
+      if (sNum) {
+        global.__botBurstMap ??= new Map();
+        const bKey = `${jid}:${sNum}`;
+        const nowTs = Date.now();
+        const arr = (global.__botBurstMap.get(bKey) || []).filter(x => nowTs - x.t < 5000);
+        arr.push({ t: nowTs, sig: txt.slice(0, 60) });
+        global.__botBurstMap.set(bKey, arr);
+        const sameSigCount = txt ? arr.filter(x => x.sig === txt.slice(0, 60)).length : 0;
+        if (arr.length >= 4 || sameSigCount >= 3) isSpamBurst = true;
+        if (txt.length > 3500 || /[\u200B-\u200F\u202A-\u202E\u2060-\u206F]{12,}/.test(txt)) isCrashPayload = true;
+      }
+
+      if (sNum && (isBotLibId || hasInteractiveBotMsg || (hasBotFrame && txt.length > 25) || hasBotMenuWords || fastCmdReply || isSpamBurst || isCrashPayload)) {
+        g.detectedBots ??= {};
+        const prev = g.detectedBots[sNum] || { count: 0, reasons: [], kind: 'normal' };
+        prev.count = (prev.count || 0) + 1;
+        prev.lastSeen = Date.now();
+        prev.jid = sender;
+        if (isSpamBurst || isCrashPayload) prev.kind = 'destructive';
+        const reasons = [];
+        if (isBotLibId) reasons.push('بصمة مكتبة بوت آلية');
+        if (hasInteractiveBotMsg) reasons.push('أزرار/قوائم بوت تفاعلية');
+        if (hasBotFrame && txt.length > 25) reasons.push('إطارات/أوامر بوت');
+        if (hasBotMenuWords) reasons.push('قالب بوت مع قناة');
+        if (fastCmdReply) reasons.push('رد فوري آلي على الأوامر');
+        if (isSpamBurst) reasons.push('تخريب/إغراق رسائل متكرر');
+        if (isCrashPayload) reasons.push('رسالة تعليق/فيروس طويلة');
+        for (const r of reasons) {
+          if (!prev.reasons.includes(r)) prev.reasons.push(r);
         }
+        g.detectedBots[sNum] = prev;
       }
     }
     if (text && !m.key.fromMe) {
       global.__groupMsgHistory ??= {};
       const gh = (global.__groupMsgHistory[jid] ??= []);
-      gh.unshift({ name: m.pushName || numOf(sender), text: text.slice(0, 200) });
+      const timeStr = new Date().toLocaleTimeString('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+      gh.unshift({ name: m.pushName || numOf(sender), num: numOf(resolvePhone(sender) || sender), text: text.slice(0, 200), time: timeStr });
       if (gh.length > 100) gh.length = 100;
     }
     if (text && g.silentReacts && !m.key.fromMe) {

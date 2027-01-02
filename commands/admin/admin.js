@@ -29,13 +29,16 @@ async function runBotScanOrClean({ sock, jid, g, args, target, isBotAdmin, reply
     for (const p of (meta.participants || [])) {
       const pn = numOf(p.phoneNumber || resolvePhone(p.id) || p.id);
       const pidNum = numOf(p.id);
-      if (p.admin || safeNums.has(pn) || safeNums.has(pidNum)) continue;
+      if (safeNums.has(pn) || safeNums.has(pidNum)) continue;
       const info = detected[pn] || detected[pidNum];
       const isTargeted = target && (numOf(resolvePhone(target) || target) === pn || numOf(target) === pidNum);
       if (info || isTargeted) {
+        if (isKickMode && p.admin) continue;
         matches.push({
           id: p.id,
           num: pn || pidNum,
+          admin: Boolean(p.admin),
+          kind: info?.kind === 'destructive' ? 'destructive' : 'normal',
           count: info?.count || 0,
           reasons: isTargeted ? ['تحديد يدوي من المشرف'] : (info?.reasons || ['نشاط آلي'])
         });
@@ -43,12 +46,16 @@ async function runBotScanOrClean({ sock, jid, g, args, target, isBotAdmin, reply
     }
 
     if (!matches.length) {
-      return reply('🤖 *فحص المجموعة:* لم يتم رصد أي بوتات خارجية نشطة ببصمة رسائل آلية حتى الآن (تم استثناء المشرفين والبوتات التابعة).\n💡 *تلميح:* يمكنك تحديد بوت يدوياً بالأمر `.تصفية_بوتات @منشن`.');
+      return reply('🤖 *فحص المجموعة:* لم يتم رصد أي بوتات خارجية (عادية أو تخريب) في سجل الرسائل حتى الآن (تم استثناء بوتاتنا والمطورين).\n💡 *تلميح:* يمكنك تحديد بوت يدوياً بالأمر `.تصفية_بوتات @منشن`.');
     }
 
     if (!isKickMode) {
-      const lines = matches.map((b, i) => `│ ${i + 1}. @${b.num} (${b.count} رصد — ${b.reasons.join('، ')})`).join('\n');
-      return reply(`╭━━━〔 🤖 *بوتات خارجية مرصودة (${matches.length})* 〕━━━╮\n│\n${lines}\n│\n│ 💡 لطردهم اكتب: \`.تصفية_بوتات\`\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`, matches.map(b => b.id));
+      const lines = matches.map((b, i) => {
+        const badge = b.kind === 'destructive' ? '🚨 [تخريب/سبام]' : '🤖 [بوت عادي]';
+        const role = b.admin ? ' 👑(مشرف)' : '';
+        return `│ ${i + 1}. ${badge}${role} @${b.num}\n│    📊 ${b.count} رصد — ${b.reasons.join('، ')}`;
+      }).join('\n');
+      return reply(`╭━━━〔 🤖 *البوتات المرصودة (${matches.length})* 〕━━━╮\n│\n${lines}\n│\n│ 💡 لطردهم اكتب: \`.تصفية_بوتات\`\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`, matches.map(b => b.id));
     }
 
     if (!isBotAdmin) {
@@ -345,15 +352,23 @@ export default [
     name: 'ترحيب',
     aliases: ['welcome'],
     desc: 'تفعيل أو تعطيل رسالة الترحيب بالأعضاء الجدد',
-    usage: ['.ترحيب تفعيل / .ترحيب تعطيل'],
+    usage: ['.ترحيب تفعيل', '.ترحيب ايقاف'],
     admin: true,
     group: true,
-    async run({ jid, text, reply }) {
+    async run({ jid, g, text, reply }) {
       db.groups[jid] ??= {};
-      const status = text && text.includes('تعطيل') ? false : true;
+      const arg = String(text || '').trim().toLowerCase();
+      const offWords = ['تعطيل', 'ايقاف', 'إيقاف', 'قفل', 'اطفاء', 'إطفاء', 'off', '0', 'لا', 'disable', 'stop'];
+      const onWords = ['تفعيل', 'تشغيل', 'فتح', 'on', '1', 'نعم', 'enable', 'start'];
+      let status;
+      if (offWords.some(w => arg.includes(w))) status = false;
+      else if (onWords.some(w => arg.includes(w))) status = true;
+      else status = !(g?.welcome ?? db.groups[jid].welcome);
+
       db.groups[jid].welcome = status;
-      save();
-      return reply(`✅ *تم ${status ? 'تفعيل 🟢' : 'تعطيل 🔴'} رسائل الترحيب بالأعضاء الجدد في المجموعة.*`);
+      if (g) g.welcome = status;
+      saveNow();
+      return reply(`✅ *تم ${status ? 'تفعيل 🟢' : 'إيقاف 🔴'} رسائل الترحيب بالأعضاء الجدد في المجموعة.*`);
     }
   },
 
@@ -417,12 +432,12 @@ export default [
   {
     name: 'قبول',
     aliases: ['قبول_الكل', 'موافقة', 'approve', 'accept'],
-    desc: 'الموافقة على طلبات الانضمام المعلقة إلى المجموعة (للمشرفين)',
-    usage: ['.قبول (لقبول الجميع) أو .قبول @العضو'],
+    desc: 'الموافقة على طلبات الانضمام المعلقة مع إرسال سجل رسائل المجموعة (للمشرفين)',
+    usage: ['.قبول (لقبول الجميع)', '.قبول @العضو'],
     admin: true,
     group: true,
     botAdmin: true,
-    async run({ sock, jid, args, reply, react }) {
+    async run({ sock, jid, m, args, reply, react }) {
       await react('🤝');
       try {
         const requests = await sock.groupRequestParticipantsList(jid);
@@ -430,15 +445,38 @@ export default [
           return reply('ℹ️ لا توجد أي طلبات انضمام معلقة لهذه المجموعة حالياً.');
         }
 
-        const targetUser = args[0] ? args[0].replace(/\D/g, '') + '@s.whatsapp.net' : null;
+        const mentionedJid = m?.message?.extendedTextMessage?.contextInfo?.mentionedJid?.[0] || null;
+        const argDigits = (args[0] || '').replace(/\D/g, '');
+        const targetUser = mentionedJid || (argDigits.length >= 7 ? `${argDigits}@s.whatsapp.net` : null);
+
         if (targetUser) {
           await sock.groupRequestParticipantsUpdate(jid, [targetUser], 'approve');
-          return reply(`✅ تم قبول طلب انضمام العضو: @${targetUser.split('@')[0]} بنجاح!`, [targetUser]);
+          await reply(`✅ تم قبول طلب انضمام العضو: @${numOf(targetUser)} بنجاح!`, [targetUser]);
+        } else {
+          const userJids = [...new Set(requests.map(r => r.jid).filter(Boolean))];
+          const updateRes = await sock.groupRequestParticipantsUpdate(jid, userJids, 'approve');
+          const okJids = Array.isArray(updateRes) && updateRes.length
+            ? updateRes.filter(r => !r.status || String(r.status) === '200' || r.status === 'success').map(r => r.jid || r)
+            : userJids;
+          const approvedCount = okJids.length || userJids.length;
+          const tags = userJids.slice(0, 25).map(u => `@${numOf(u)}`).join(' • ');
+          const extra = userJids.length > 25 ? `\n➕ و *${userJids.length - 25}* عضو آخرين` : '';
+          await reply(
+            `🎉 *تمت الموافقة وقبول كافة طلبات الانضمام بنجاح!*\n👥 عدد الأعضاء المقبولين: *${approvedCount}* من أصل *${userJids.length}*\n${tags}${extra}`,
+            userJids
+          );
         }
 
-        const userJids = requests.map(r => r.jid);
-        await sock.groupRequestParticipantsUpdate(jid, userJids, 'approve');
-        return reply(`🎉 *تمت الموافقة وقبول كافة طلبات الانضمام بنجاح!*\n👥 عدد الأعضاء المقبولين: *${userJids.length}* عضو.`);
+        // 📜 إرسال سجل آخر الرسائل في المجموعة بعد القبول
+        const hist = (global.__groupMsgHistory?.[jid] || []).slice(0, 12).reverse();
+        if (hist.length) {
+          const logLines = hist.map((h, idx) =>
+            `│ ${idx + 1}. [${h.time || '--:--'}] *${h.name}:* ${h.text}`
+          ).join('\n');
+          await sock.sendMessage(jid, {
+            text: `╭━━━〔 📜 *سجل آخر ${hist.length} رسائل في المجموعة* 〕━━━╮\n│\n${logLines}\n│\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`
+          }).catch(() => {});
+        }
       } catch (e) {
         return reply('❌ تعذر قبول الطلبات: تأكد من تفعيل خاصية "الموافقة على الأعضاء الجدد" وأن البوت مشرف.');
       }
