@@ -15,6 +15,7 @@ import ffmpegStatic from 'ffmpeg-static';
 import ffmpegInstaller from '@ffmpeg-installer/ffmpeg';
 import config from '../../config.js';
 import { addStickerExif } from '../../lib/sound_sticker.js';
+import { queryMultimodalAI } from '../../lib/no_ai_engine.js';
 
 const BOT_PUBLISHER = `${config.botName} • ${config.developer}`;
 
@@ -120,48 +121,57 @@ async function makeCoverPng(webpBuf) {
 }
 
 const CURATED_TG_PACKS = {
-  انمي: ['AnimeReactions', 'Anime_Memes_Stickers', 'ChibiAnime'],
-  ميمز: ['Memes_Stickers', 'BestMemes', 'MemePack'],
-  قطط: ['Cats', 'FunnyCats', 'CuteCats'],
-  رياكشنات: ['Reactions', 'EmojiReactions', 'FunnyFaces'],
-  اسلامي: ['IslamicStickers', 'RamadanKareem', 'ArabicStickers'],
-  العاب: ['Gaming', 'Minecraft', 'Valorant'],
-  حيوانات: ['Animals', 'CuteAnimals'],
-  حب: ['Love', 'CuteLove']
+  رعب: ['HorrorStickers', 'HalloweenStickers'],
+  horror: ['HorrorStickers', 'HalloweenStickers'],
+  اشباح: ['HalloweenStickers', 'HorrorStickers'],
+  انمي: ['Anime', 'Reactions'],
+  anime: ['Anime', 'Reactions'],
+  قطط: ['CuteCats', 'Animals'],
+  cats: ['CuteCats', 'Animals'],
+  رياكشن: ['Reactions', 'Anime'],
+  رياكشنات: ['Reactions', 'Anime'],
+  عربي: ['Arabic'],
+  اسلامي: ['Arabic'],
+  حيوانات: ['Animals'],
+  animals: ['Animals']
 };
+
+async function translateToEnglishShort(query) {
+  const txt = String(query || '').trim();
+  if (!/[\u0600-\u06FF]/.test(txt)) return txt;
+  try {
+    const res = await queryMultimodalAI(
+      'sticker_search',
+      `Translate this sticker pack search keyword into 1-2 short English words only (no quotes, no explanation): "${txt}"`,
+      null,
+      { historyOverride: [], saveHistory: false }
+    );
+    const out = String(res?.text || '').trim().replace(/[^A-Za-z0-9\s]/g, '').trim();
+    if (out && out.length >= 2) return out;
+  } catch {}
+  return txt;
+}
 
 async function searchTelegramPackNames(query) {
   const names = [];
   const q = String(query || '').trim().toLowerCase();
 
-  // 1) حزم تليجرام منتقاة للكلمات الشائعة
+  // 1) حزم تليجرام حقيقية تم التحقق منها
   for (const [k, list] of Object.entries(CURATED_TG_PACKS)) {
     if (q.includes(k) || k.includes(q)) {
       for (const n of list) if (!names.includes(n)) names.push(n);
     }
   }
 
-  // 2) بحث ويب عن روابط t.me/addstickers/<name>
-  try {
-    const searchQ = encodeURIComponent(`site:t.me/addstickers ${query}`);
-    const r = await fetch(`https://duckduckgo.com/html/?q=${searchQ}`, {
-      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
-      signal: AbortSignal.timeout(9000)
-    });
-    if (r.ok) {
-      const html = await r.text();
-      for (const m of html.matchAll(/t\.me\/addstickers\/([A-Za-z0-9_]{3,64})/gi)) {
-        const n = m[1];
-        if (!names.includes(n)) names.push(n);
-        if (names.length >= 10) break;
-      }
-    }
-  } catch {}
+  // 2) ترجمة البحث العربي لإنجليزي لضمان نتائج دقيقة من تليجرام
+  const enQ = await translateToEnglishShort(query);
 
-  // 3) احتياطي Bing لروابط t.me/addstickers
-  if (names.length < 3) {
+  // 3) بحث DuckDuckGo عن روابط t.me/addstickers/<name>
+  for (const term of [...new Set([enQ, query])]) {
+    if (names.length >= 8) break;
     try {
-      const r = await fetch(`https://www.bing.com/search?q=${encodeURIComponent('site:t.me/addstickers ' + query)}`, {
+      const searchQ = encodeURIComponent(`site:t.me/addstickers ${term}`);
+      const r = await fetch(`https://duckduckgo.com/html/?q=${searchQ}`, {
         headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
         signal: AbortSignal.timeout(9000)
       });
@@ -420,33 +430,13 @@ export default [
           }
         }
 
-        // 2) احتياطي: بحث صور ملصقات شفاف فقط (بدون صور عادية عشوائية)
-        const brandedTitle = cleanPackTitle(q, q);
-        const urls = await searchWebStickerUrls(`${q} transparent png sticker`, 14);
-        const stickers = await downloadAndBuildPack(urls, 10, brandedTitle);
-        if (!stickers.length) {
-          return reply(`❌ ملقيتش حزمة ستيكرات كويسة لـ "*${q}*".\n💡 جرب كلمة أخرى أو ابعت رابط حزمة تليجرام مباشرة:\n\`.تلي <رابط الحزمة>\``);
-        }
-
-        const seen = new Set();
-        const uniqueStickers = stickers.filter(s => {
-          const h = crypto.createHash('sha256').update(s.data).digest('hex');
-          if (seen.has(h)) return false;
-          seen.add(h);
-          return true;
-        });
-
-        const cover = await makeCoverPng(uniqueStickers[0].data);
-        await sock.sendMessage(jid, {
-          stickerPack: {
-            name: cleanPackTitle(q, q),
-            publisher: `${config.botName} • ${config.developer}`,
-            description: `حزمة ملصقات رسمية — حقوق: ${config.botName}`,
-            cover,
-            stickers: uniqueStickers
-          }
-        }, { quoted: m });
-        await react('✅');
+        // لا نرجع صور Bing عشوائية غير مرتبطة — نطلب كلمة أوضح أو رابط تليجرام
+        return reply(
+          `❌ ملقيتش حزمة ستيكرات تليجرام مناسبة لـ "*${q}*".\n\n` +
+          `💡 *جرب كلمات جاهزة:* \`رعب\` • \`انمي\` • \`قطط\` • \`حيوانات\` • \`رياكشنات\` • \`عربي\`\n` +
+          `✈️ أو ابعت رابط أي حزمة تليجرام مباشرة:\n` +
+          `\`.تلي https://t.me/addstickers/اسم_الحزمة\``
+        );
       } catch (e) {
         await react('❌');
         return reply(`❌ تعذر تجهيز الحزمة: ${e.message}`);
