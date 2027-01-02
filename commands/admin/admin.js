@@ -16,33 +16,63 @@ async function runBotScanOrClean({ sock, jid, g, args, target, isBotAdmin, reply
   try {
     const meta = await sock.groupMetadata(jid);
     const { activeSubBots } = await import('../../lib/subbot_server.js');
-    const safeNums = new Set([
+    const selfBotNums = new Set([
       numOf(sock.user?.id || ''),
       numOf(sock.user?.lid || ''),
-      numOf(config.botNumber || ''),
+      numOf(sock.authState?.creds?.me?.id || ''),
+      numOf(sock.authState?.creds?.me?.lid || ''),
+      numOf(config.botNumber || '')
+    ].filter(Boolean));
+
+    const protectedNums = new Set([
+      ...selfBotNums,
       ...(config.owners || []).map(numOf),
       ...(config.coOwners || []).map(numOf),
       ...(db.settings?.owners || []).map(numOf),
       ...[...activeSubBots.keys()].map(numOf)
     ].filter(Boolean));
 
-    // 🔍 فحص الأجهزة المرتبطة الفعلي عبر USync لكل أعضاء الجروب (يكتشف أي رقم عامل ربط ويب/كمبيوتر/بوت حتى لو صامت)
+    // 🔍 حل LIDs للأرقام الحقيقية ثم فحص الأجهزة المرتبطة مباشرة من السيرفر (useCache = false)
+    const resolvedPartMap = new Map();
+    const lookupSet = new Set();
+    for (const p of (meta.participants || [])) {
+      let pn = numOf(p.phoneNumber || '');
+      const pidNum = numOf(p.id);
+      if (!pn && String(p.id).includes('@lid')) {
+        const cached = resolvePhone(p.id);
+        if (cached && cached !== pidNum) {
+          pn = numOf(cached);
+        } else {
+          try {
+            const mapped = await sock.signalRepository?.lidMapping?.getPNForLID?.(p.id);
+            if (mapped && !String(mapped).includes('@lid')) pn = numOf(mapped);
+          } catch {}
+        }
+      } else if (!pn) {
+        pn = numOf(resolvePhone(p.id) || pidNum);
+      }
+      resolvedPartMap.set(p.id, pn || pidNum);
+      if (pn && !String(pn).includes('lid')) lookupSet.add(`${pn}@s.whatsapp.net`);
+      if (p.id) lookupSet.add(p.id);
+    }
+
     const linkedDevicesMap = new Map();
     if (typeof sock.getUSyncDevices === 'function') {
-      const lookupJids = (meta.participants || [])
-        .map(p => p.phoneNumber || p.id)
-        .filter(Boolean);
-      for (let i = 0; i < lookupJids.length; i += 50) {
-        const batch = lookupJids.slice(i, i + 50);
+      const lookupJids = [...lookupSet];
+      for (let i = 0; i < lookupJids.length; i += 40) {
+        const batch = lookupJids.slice(i, i + 40);
         try {
-          const devs = await sock.getUSyncDevices(batch, true, false);
+          // useCache = false لضمان جلب الأجهزة المربوطة حديثاً فوراً من سيرفر واتساب
+          const devs = await sock.getUSyncDevices(batch, false, false);
           for (const d of (devs || [])) {
             const devId = Number(d?.device || 0);
             if (devId > 0 && d?.user) {
-              const u = numOf(d.user);
-              const arr = linkedDevicesMap.get(u) || [];
-              if (!arr.includes(devId)) arr.push(devId);
-              linkedDevicesMap.set(u, arr);
+              const keys = [numOf(d.user), numOf(resolvePhone(d.jid) || '')].filter(Boolean);
+              for (const u of keys) {
+                const arr = linkedDevicesMap.get(u) || [];
+                if (!arr.includes(devId)) arr.push(devId);
+                linkedDevicesMap.set(u, arr);
+              }
             }
           }
         } catch {}
@@ -52,15 +82,20 @@ async function runBotScanOrClean({ sock, jid, g, args, target, isBotAdmin, reply
     const detected = g?.detectedBots || {};
     const matches = [];
     for (const p of (meta.participants || [])) {
-      const pn = numOf(p.phoneNumber || resolvePhone(p.id) || p.id);
+      const pn = resolvedPartMap.get(p.id) || numOf(p.id);
       const pidNum = numOf(p.id);
-      if (safeNums.has(pn) || safeNums.has(pidNum)) continue;
+      // نستثني البوت الحالي فقط؛ أما المالك/الفرعي فنظهرهم في الفحص مع وسم خاص ولا نطردهم أبداً
+      if (selfBotNums.has(pn) || selfBotNums.has(pidNum)) continue;
+      const isProtected = protectedNums.has(pn) || protectedNums.has(pidNum);
       const info = detected[pn] || detected[pidNum];
-      const linkedDevs = linkedDevicesMap.get(pn) || linkedDevicesMap.get(pidNum) || [];
+      const linkedDevs = [...new Set([
+        ...(linkedDevicesMap.get(pn) || []),
+        ...(linkedDevicesMap.get(pidNum) || [])
+      ])];
       const hasLinked = linkedDevs.length > 0;
       const isTargeted = target && (numOf(resolvePhone(target) || target) === pn || numOf(target) === pidNum);
       if (info || hasLinked || isTargeted) {
-        if (isKickMode && p.admin) continue;
+        if (isKickMode && (p.admin || isProtected)) continue;
         if (isKickMode && !info && !isTargeted && !includeLinkedInKick) continue;
         const reasons = isTargeted
           ? ['تحديد يدوي من المشرف']
@@ -72,6 +107,7 @@ async function runBotScanOrClean({ sock, jid, g, args, target, isBotAdmin, reply
           id: p.id,
           num: pn || pidNum,
           admin: Boolean(p.admin),
+          isProtected,
           hasLinked,
           linkedCount: linkedDevs.length,
           confirmedBot: Boolean(info),
@@ -83,7 +119,7 @@ async function runBotScanOrClean({ sock, jid, g, args, target, isBotAdmin, reply
     }
 
     if (!matches.length) {
-      return reply('🤖 *فحص المجموعة:* لم يتم رصد أي بوتات أو أرقام عاملة ربط أجهزة حالياً (تم استثناء بوتاتنا والمطورين).\n💡 *تلميح:* يمكنك تحديد بوت يدوياً بالأمر `.تصفية_بوتات @منشن`.');
+      return reply('🤖 *فحص المجموعة:* لم يتم رصد أي بوتات أو أرقام عاملة ربط أجهزة حالياً.\n💡 *تلميح:* يمكنك تحديد بوت يدوياً بالأمر `.تصفية_بوتات @منشن`.');
     }
 
     if (!isKickMode) {
@@ -92,8 +128,9 @@ async function runBotScanOrClean({ sock, jid, g, args, target, isBotAdmin, reply
           ? '🚨 [بوت تخريب/سبام]'
           : (b.kind === 'normal' ? '🤖 [بوت مؤكد]' : '🔗 [رقم عامل ربط]');
         const role = b.admin ? ' 👑(مشرف)' : '';
+        const prot = b.isProtected ? ' 🛡️(تابع لنا)' : '';
         const statTxt = b.count > 0 ? `${b.count} رصد — ` : '';
-        return `│ ${i + 1}. ${badge}${role} @${b.num}\n│    📊 ${statTxt}${b.reasons.join('، ')}`;
+        return `│ ${i + 1}. ${badge}${role}${prot} @${b.num}\n│    📊 ${statTxt}${b.reasons.join('، ')}`;
       }).join('\n');
       return reply(
         `╭━━━〔 🤖 *كشف البوتات والربط (${matches.length})* 〕━━━╮\n│\n${lines}\n│\n│ 💡 لطرد البوتات المؤكدة: \`.تصفية_بوتات\`\n│ ⚠️ لطرد كل الأرقام العاملة ربط: \`.تصفية_بوتات ربط\`\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`,
