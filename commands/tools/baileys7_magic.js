@@ -19,6 +19,7 @@ const FFMPEG_BIN = (ffmpegStatic && fs.existsSync(ffmpegStatic))
   : ((ffmpegInstaller?.path && fs.existsSync(ffmpegInstaller.path)) ? ffmpegInstaller.path : 'ffmpeg');
 import { generateWAMessageFromContent, prepareWAMessageMedia, proto } from '../../lib/baileys.js';
 import { getFixedBannerMedia } from '../../lib/theme_engine.js';
+import { addStickerExif } from '../../lib/sound_sticker.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -94,19 +95,20 @@ export default [
           ? fs.readFileSync(badgePath)
           : await makeBadgeStickerPng('#38bdf8', '#0284c7', '✓');
 
+        const pub = `${config.botName} • ${config.developer}`;
         const stickers = [];
         if (media?.buffer) {
           const userStk = await sharp(media.buffer)
             .resize(512, 512, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
             .webp({ quality: 90 })
             .toBuffer();
-          stickers.push({ data: userStk, emojis: ['🔥', '✨'] });
+          stickers.push({ data: addStickerExif(userStk, packName, pub), emojis: ['🔥', '✨'] });
         }
 
         stickers.push(
-          { data: badgeBuf, emojis: ['☑️', '💎'] },
-          { data: await makeBadgeStickerPng('#8b5cf6', '#ec4899', 'VIP'), emojis: ['👑', '⭐'] },
-          { data: await makeBadgeStickerPng('#10b981', '#06b6d4', 'OK'), emojis: ['✅', '👍'] }
+          { data: addStickerExif(badgeBuf, packName, pub), emojis: ['☑️', '💎'] },
+          { data: addStickerExif(await makeBadgeStickerPng('#8b5cf6', '#ec4899', 'VIP'), packName, pub), emojis: ['👑', '⭐'] },
+          { data: addStickerExif(await makeBadgeStickerPng('#10b981', '#06b6d4', 'OK'), packName, pub), emojis: ['✅', '👍'] }
         );
 
         const coverPng = await sharp(stickers[0].data)
@@ -117,8 +119,8 @@ export default [
         await sock.sendMessage(jid, {
           stickerPack: {
             name: packName,
-            publisher,
-            description: `حزمة ملصقات رسمية من بوت ${config.botName}`,
+            publisher: pub,
+            description: `حزمة ملصقات رسمية — حقوق: ${config.botName}`,
             cover: coverPng,
             stickers
           }

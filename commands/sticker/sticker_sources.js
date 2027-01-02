@@ -14,6 +14,9 @@ import sharp from 'sharp';
 import ffmpegStatic from 'ffmpeg-static';
 import ffmpegInstaller from '@ffmpeg-installer/ffmpeg';
 import config from '../../config.js';
+import { addStickerExif } from '../../lib/sound_sticker.js';
+
+const BOT_PUBLISHER = `${config.botName} • ${config.developer}`;
 
 const execFileAsync = promisify(execFile);
 const FFMPEG_BIN = (ffmpegStatic && fs.existsSync(ffmpegStatic))
@@ -190,6 +193,7 @@ async function fetchTelegramStickerPack(packName, token, maxCount = 18) {
 
   const stickers = [];
   const seenHashes = new Set();
+  const brandedTitle = cleanPackTitle(setData.result.title, packName);
   for (const st of rawList) {
     try {
       const fRes = await fetch(`https://api.telegram.org/bot${token}/getFile?file_id=${encodeURIComponent(st.file_id)}`, {
@@ -203,14 +207,14 @@ async function fetchTelegramStickerPack(packName, token, maxCount = 18) {
       });
       if (!dl.ok) continue;
       const buf = Buffer.from(await dl.arrayBuffer());
-      const webp = st.is_video
+      const rawWebp = st.is_video
         ? await videoWebmToAnimatedWebp(buf)
         : await toStickerWebp(buf);
-      if (!webp || webp.length <= 500 || webp.length > 950 * 1024) continue;
-      const h = crypto.createHash('sha256').update(webp).digest('hex');
+      if (!rawWebp || rawWebp.length <= 500 || rawWebp.length > 950 * 1024) continue;
+      const h = crypto.createHash('sha256').update(rawWebp).digest('hex');
       if (seenHashes.has(h)) continue;
       seenHashes.add(h);
-      stickers.push({ data: webp, emojis: st.emoji ? [st.emoji] : ['✨'] });
+      stickers.push({ data: addStickerExif(rawWebp, brandedTitle, BOT_PUBLISHER), emojis: st.emoji ? [st.emoji] : ['✨'] });
     } catch {}
   }
 
@@ -259,7 +263,7 @@ async function searchWebStickerUrls(query, max = 14) {
   return urls.slice(0, max * 3);
 }
 
-async function downloadAndBuildPack(urls, limit = 8) {
+async function downloadAndBuildPack(urls, limit = 8, packTitle = config.botName) {
   const stickers = [];
   for (const u of urls) {
     if (stickers.length >= limit) break;
@@ -271,9 +275,9 @@ async function downloadAndBuildPack(urls, limit = 8) {
       if (!r.ok) continue;
       const buf = Buffer.from(await r.arrayBuffer());
       if (buf.length < 1500 || buf.length > 4 * 1024 * 1024) continue;
-      const webp = await toStickerWebp(buf);
-      if (webp.length > 1000 && webp.length <= 950 * 1024) {
-        stickers.push({ data: webp, emojis: ['✨'] });
+      const rawWebp = await toStickerWebp(buf);
+      if (rawWebp.length > 1000 && rawWebp.length <= 950 * 1024) {
+        stickers.push({ data: addStickerExif(rawWebp, packTitle, BOT_PUBLISHER), emojis: ['✨'] });
       }
     } catch {}
   }
@@ -326,6 +330,7 @@ export default [
 
         const stickers = [];
         const seenHashes = new Set();
+        const brandedName = cleanPackTitle(setData.result.title, packName);
         for (const st of rawList) {
           try {
             const fRes = await fetch(`https://api.telegram.org/bot${token}/getFile?file_id=${encodeURIComponent(st.file_id)}`, {
@@ -340,16 +345,17 @@ export default [
             if (!dl.ok) continue;
             const buf = Buffer.from(await dl.arrayBuffer());
 
-            const webp = st.is_video
+            const rawWebp = st.is_video
               ? await videoWebmToAnimatedWebp(buf)
               : await toStickerWebp(buf);
 
-            if (!webp || webp.length <= 500 || webp.length > 950 * 1024) continue;
+            if (!rawWebp || rawWebp.length <= 500 || rawWebp.length > 950 * 1024) continue;
             // منع تكرار نفس الستيكر (Baileys 7.4 يرفض الحزمة لو فيها ستيكرين متطابقين)
-            const h = crypto.createHash('sha256').update(webp).digest('hex');
+            const h = crypto.createHash('sha256').update(rawWebp).digest('hex');
             if (seenHashes.has(h)) continue;
             seenHashes.add(h);
-            stickers.push({ data: webp, emojis: st.emoji ? [st.emoji] : ['✨'] });
+            // حقن حقوق البوت (EXIF) داخل كل ستيكر منفرد
+            stickers.push({ data: addStickerExif(rawWebp, brandedName, BOT_PUBLISHER), emojis: st.emoji ? [st.emoji] : ['✨'] });
           } catch {}
         }
 
@@ -359,12 +365,11 @@ export default [
 
         // صورة غلاف PNG (نأخذ أول فريم من أول ستيكر)
         const cover = await makeCoverPng(stickers[0].data);
-        const brandedName = cleanPackTitle(setData.result.title, packName);
 
         await sock.sendMessage(jid, {
           stickerPack: {
             name: brandedName,
-            publisher: `${config.botName} • ${config.developer}`,
+            publisher: BOT_PUBLISHER,
             description: `حزمة ملصقات رسمية — حقوق: ${config.botName}`,
             cover,
             stickers
@@ -416,8 +421,9 @@ export default [
         }
 
         // 2) احتياطي: بحث صور ملصقات شفاف فقط (بدون صور عادية عشوائية)
+        const brandedTitle = cleanPackTitle(q, q);
         const urls = await searchWebStickerUrls(`${q} transparent png sticker`, 14);
-        const stickers = await downloadAndBuildPack(urls, 10);
+        const stickers = await downloadAndBuildPack(urls, 10, brandedTitle);
         if (!stickers.length) {
           return reply(`❌ ملقيتش حزمة ستيكرات كويسة لـ "*${q}*".\n💡 جرب كلمة أخرى أو ابعت رابط حزمة تليجرام مباشرة:\n\`.تلي <رابط الحزمة>\``);
         }
@@ -469,8 +475,9 @@ export default [
 
       await react('🎁');
       try {
+        const packTitle = cleanPackTitle(`حزمة ${key}`, key);
         const urls = await searchWebStickerUrls(PRESET_QUERIES[key], 10);
-        const stickers = await downloadAndBuildPack(urls, 8);
+        const stickers = await downloadAndBuildPack(urls, 8, packTitle);
         if (!stickers.length) {
           return reply('❌ تعذر تجهيز الحزمة حالياً، جرب مرة أخرى.');
         }
@@ -478,9 +485,9 @@ export default [
         const cover = await makeCoverPng(stickers[0].data);
         await sock.sendMessage(jid, {
           stickerPack: {
-            name: `حزمة ${key} • ${config.botName}`.slice(0, 40),
-            publisher: pushName || config.botName,
-            description: `حزمة ملصقات ${key} رسمية من ${config.botName}`,
+            name: packTitle,
+            publisher: BOT_PUBLISHER,
+            description: `حزمة ملصقات ${key} رسمية — حقوق: ${config.botName}`,
             cover,
             stickers
           }
