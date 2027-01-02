@@ -25,20 +25,8 @@ const FFMPEG_BIN = (ffmpegStatic && fs.existsSync(ffmpegStatic))
   ? ffmpegStatic
   : ((ffmpegInstaller?.path && fs.existsSync(ffmpegInstaller.path)) ? ffmpegInstaller.path : 'ffmpeg');
 
-function cleanPackTitle(raw, fallback = 'NO & NO') {
-  const cleaned = String(raw || '')
-    .replace(/https?:\/\/\S+/gi, '')
-    .replace(/t\.me\/\S+/gi, '')
-    .replace(/@[A-Za-z0-9_]+/g, '')
-    .replace(/\b(pack\s*)?by\b.*$/gi, '')
-    .replace(/::|\|\s*$/g, '')
-    .replace(/[:|_\-]+\s*$/g, '')
-    .replace(/\s*\|\s*/g, ' ')
-    .replace(/\b(horrorstickers|stickers?)\b/gi, '')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
-  const base = cleaned || fallback;
-  return base && base !== BOT_NAME_ONLY ? `${BOT_NAME_ONLY} • ${base.slice(0, 26)}` : BOT_NAME_ONLY;
+function cleanPackTitle() {
+  return BOT_NAME_ONLY;
 }
 
 async function videoWebmToAnimatedWebp(buf) {
@@ -365,7 +353,8 @@ export default [
             const h = crypto.createHash('sha256').update(rawWebp).digest('hex');
             if (seenHashes.has(h)) continue;
             seenHashes.add(h);
-            stickers.push({ data: addStickerExif(rawWebp, brandedName, BOT_PUBLISHER), emojis: st.emoji ? [st.emoji] : ['✨'] });
+            // حقن حقوق البوت (EXIF) داخل كل ستيكر منفرد باسم NO & NO فقط
+            stickers.push({ data: addStickerExif(rawWebp, BOT_NAME_ONLY, ''), emojis: st.emoji ? [st.emoji] : ['✨'] });
           } catch {}
         }
 
@@ -424,7 +413,7 @@ export default [
                 const brandedTitle = cleanPackTitle(q, q);
                 const stampedStickers = pack.stickers.map(s => ({
                   ...s,
-                  data: addStickerExif(s.data, brandedTitle, BOT_PUBLISHER)
+                  data: addStickerExif(s.data, BOT_NAME_ONLY, '')
                 }));
                 const cover = await makeCoverPng(stampedStickers[0].data);
                 await sock.sendMessage(jid, {
@@ -487,7 +476,7 @@ export default [
           const pack = await fetchTelegramStickerPack(packs[idx], tgToken, 24).catch(() => null);
           if (pack && pack.stickers.length) {
             const brandedTitle = cleanPackTitle(key, key);
-            const stamped = pack.stickers.map(s => ({ ...s, data: addStickerExif(s.data, brandedTitle, BOT_PUBLISHER) }));
+            const stamped = pack.stickers.map(s => ({ ...s, data: addStickerExif(s.data, BOT_NAME_ONLY, '') }));
             const cover = await makeCoverPng(stamped[0].data);
             await sock.sendMessage(jid, {
               stickerPack: {
