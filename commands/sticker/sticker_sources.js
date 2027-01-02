@@ -4,8 +4,75 @@
 // 2) .بحث_ستيكر <كلمة>  •  .حزم_جاهزة (مجاني بدون مفاتيح)
 // ══════════════════════════════════════════════════════════════
 
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import sharp from 'sharp';
 import config from '../../config.js';
+
+const execFileAsync = promisify(execFile);
+
+function cleanPackTitle(raw, fallback = 'NO & NO') {
+  const cleaned = String(raw || '')
+    .replace(/https?:\/\/\S+/gi, '')
+    .replace(/t\.me\/\S+/gi, '')
+    .replace(/@[A-Za-z0-9_]+/g, '')
+    .replace(/::|\|\s*$/g, '')
+    .replace(/\s*\|\s*/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  const base = cleaned || fallback;
+  return `${base.slice(0, 28)} • ${config.botName}`.slice(0, 42);
+}
+
+async function videoWebmToAnimatedWebp(buf) {
+  const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const tmpIn = path.join(os.tmpdir(), `tg_in_${id}.webm`);
+  const tmpOut = path.join(os.tmpdir(), `tg_out_${id}.webp`);
+  try {
+    fs.writeFileSync(tmpIn, buf);
+    await execFileAsync('ffmpeg', [
+      '-y',
+      '-i', tmpIn,
+      '-vcodec', 'libwebp',
+      '-vf', "scale='min(512,iw)':'min(512,ih)':force_original_aspect_ratio=decrease,fps=12,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000",
+      '-loop', '0',
+      '-ss', '00:00:00',
+      '-t', '5',
+      '-preset', 'default',
+      '-an',
+      '-vsync', '0',
+      '-q:v', '48',
+      tmpOut
+    ], { timeout: 25000 });
+    if (fs.existsSync(tmpOut)) {
+      const out = fs.readFileSync(tmpOut);
+      if (out.length > 500 && out.length <= 950 * 1024) return out;
+      // إعادة ضغط أخف لو الحجم أكبر من حد واتساب
+      await execFileAsync('ffmpeg', [
+        '-y',
+        '-i', tmpIn,
+        '-vcodec', 'libwebp',
+        '-vf', "scale=320:320:force_original_aspect_ratio=decrease,fps=10,pad=320:320:(ow-iw)/2:(oh-ih)/2:color=0x00000000",
+        '-loop', '0',
+        '-t', '4',
+        '-an',
+        '-q:v', '32',
+        tmpOut
+      ], { timeout: 25000 });
+      const out2 = fs.readFileSync(tmpOut);
+      if (out2.length > 500 && out2.length <= 950 * 1024) return out2;
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    try { fs.rmSync(tmpIn, { force: true }); } catch {}
+    try { fs.rmSync(tmpOut, { force: true }); } catch {}
+  }
+}
 
 const PRESET_QUERIES = {
   انمي: 'anime chibi reaction sticker transparent png',
@@ -109,10 +176,10 @@ export default [
   // 1) .باك_تليجرام <رابط أو اسم الحزمة>
   {
     name: 'باك_تليجرام',
-    aliases: ['حزمة_تليجرام', 'تلي_باك', 'tlpack'],
-    desc: 'سحب أي حزمة ستيكرات من تليجرام وتحويلها لحزمة واتساب رسمية قابلة للتثبيت بضغطة واحدة',
-    usage: ['.باك_تليجرام https://t.me/addstickers/Animals', '.تلي_باك Animals'],
-    async run({ sock, jid, m, text, pushName, reply, react }) {
+    aliases: ['تلي', 'ستيكر_تلي', 'حزمة_تلي', 'حزمة_تليجرام', 'تلي_باك', 'tlpack'],
+    desc: 'سحب أي حزمة ستيكرات من تليجرام (ثابتة أو فيديو WebM متحركة) وتحويلها لحزمة واتساب رسمية بحقوق البوت',
+    usage: ['.تلي https://t.me/addstickers/Animals', '.باك_تليجرام Animals'],
+    async run({ sock, jid, m, text, reply, react }) {
       const token = process.env.TELEGRAM_BOT_TOKEN;
       if (!token) {
         return reply(
@@ -127,7 +194,7 @@ export default [
 
       const packName = parseTelegramPackName(text);
       if (!packName) {
-        return reply('💡 ابعت رابط حزمة تليجرام أو اسمها:\nمثال: `.باك_تليجرام https://t.me/addstickers/Animals`');
+        return reply('💡 ابعت رابط حزمة تليجرام أو اسمها:\nمثال: `.تلي https://t.me/addstickers/Animals`');
       }
 
       await react('⏳');
@@ -140,12 +207,13 @@ export default [
           return reply(`❌ تعذر العثور على حزمة تليجرام باسم: *${packName}*`);
         }
 
+        // دعم الستيكرات الثابتة (WebP/PNG) والمتحركة الفيديو (WebM)
         const rawList = setData.result.stickers
-          .filter(s => !s.is_animated && !s.is_video) // الثابتة تتحوّل فوراً بدقة 100%
-          .slice(0, 20);
+          .filter(s => !s.is_animated)
+          .slice(0, 24);
 
         if (!rawList.length) {
-          return reply('⚠️ هذه الحزمة كلها متحركة بصيغة TGS/WEBM. اختر حزمة ستيكرات ثابتة (WebP/PNG).');
+          return reply('⚠️ هذه الحزمة كلها بصيغة TGS (Lottie). اختر حزمة ستيكرات ثابتة أو فيديو WebM.');
         }
 
         const stickers = [];
@@ -158,27 +226,34 @@ export default [
             const fp = fData?.result?.file_path;
             if (!fp) continue;
             const dl = await fetch(`https://api.telegram.org/file/bot${token}/${fp}`, {
-              signal: AbortSignal.timeout(12000)
+              signal: AbortSignal.timeout(15000)
             });
             if (!dl.ok) continue;
             const buf = Buffer.from(await dl.arrayBuffer());
-            const webp = await toStickerWebp(buf);
-            if (webp.length > 500 && webp.length <= 950 * 1024) {
+
+            const webp = st.is_video
+              ? await videoWebmToAnimatedWebp(buf)
+              : await toStickerWebp(buf);
+
+            if (webp && webp.length > 500 && webp.length <= 950 * 1024) {
               stickers.push({ data: webp, emojis: st.emoji ? [st.emoji] : ['✨'] });
             }
           } catch {}
         }
 
         if (!stickers.length) {
-          return reply('❌ تعذر تنزيل أي ستيكرات من الحزمة.');
+          return reply('❌ تعذر تنزيل أو تحويل أي ستيكرات من الحزمة.');
         }
 
+        // صورة غلاف PNG (نأخذ أول فريم من أول ستيكر)
         const cover = await makeCoverPng(stickers[0].data);
+        const brandedName = cleanPackTitle(setData.result.title, packName);
+
         await sock.sendMessage(jid, {
           stickerPack: {
-            name: String(setData.result.title || packName).slice(0, 40),
-            publisher: pushName || config.botName,
-            description: `مسحوبة من تليجرام عبر ${config.botName}`,
+            name: brandedName,
+            publisher: `${config.botName} • ${config.developer}`,
+            description: `حزمة ملصقات رسمية — حقوق: ${config.botName}`,
             cover,
             stickers
           }
