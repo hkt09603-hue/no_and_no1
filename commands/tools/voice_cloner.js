@@ -6,7 +6,13 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import { spawn } from 'child_process';
+import ffmpegStatic from 'ffmpeg-static';
+import ffmpegInstaller from '@ffmpeg-installer/ffmpeg';
 import { safeSendAudio } from '../../lib/utils.js';
+
+const FFMPEG_BIN = (ffmpegStatic && fs.existsSync(ffmpegStatic))
+  ? ffmpegStatic
+  : ((ffmpegInstaller?.path && fs.existsSync(ffmpegInstaller.path)) ? ffmpegInstaller.path : 'ffmpeg');
 
 function applyAudioFilter(inputBuffer, filterStr) {
   return new Promise((resolve, reject) => {
@@ -26,7 +32,7 @@ function applyAudioFilter(inputBuffer, filterStr) {
       tmpOut
     ];
 
-    const proc = spawn('ffmpeg', args);
+    const proc = spawn(FFMPEG_BIN, args);
     proc.on('close', code => {
       try { fs.unlinkSync(tmpIn); } catch {}
       if (code === 0 && fs.existsSync(tmpOut)) {

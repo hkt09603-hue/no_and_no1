@@ -1,5 +1,12 @@
+import fs from 'fs';
 import { spawn } from 'child_process';
+import ffmpegStatic from 'ffmpeg-static';
+import ffmpegInstaller from '@ffmpeg-installer/ffmpeg';
 import { safeSendAudio } from '../../lib/utils.js';
+
+const FFMPEG_BIN = (ffmpegStatic && fs.existsSync(ffmpegStatic))
+  ? ffmpegStatic
+  : ((ffmpegInstaller?.path && fs.existsSync(ffmpegInstaller.path)) ? ffmpegInstaller.path : 'ffmpeg');
 
 // قائمة غنية بأشهر أصوات التيك توك والميمز المصرية والعربية بروابط صوتية فورية
 const VIRAL_SOUNDS = {
@@ -39,7 +46,7 @@ const VIRAL_SOUNDS = {
 async function toOpus(buffer) {
   return new Promise((resolve, reject) => {
     try {
-      const ffmpeg = spawn('ffmpeg', [
+      const ffmpeg = spawn(FFMPEG_BIN, [
         '-i', 'pipe:0',
         '-vn',
         '-c:a', 'libopus',

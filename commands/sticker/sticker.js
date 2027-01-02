@@ -28,8 +28,9 @@ export default [
       await react('🎨');
       try {
         let buf = media?.buffer;
-        if (!buf && quoted) {
-          buf = await downloadMediaMessage(quoted, 'buffer', {});
+        if (!buf && quoted?.message) {
+          const safeQuoted = { key: quoted.key || { remoteJid: jid, id: m?.key?.id || '0' }, message: quoted.message };
+          buf = await downloadMediaMessage(safeQuoted, 'buffer', {});
         }
         if (!buf) throw new Error('تعذر تحميل الوسائط المطلوبة');
 
@@ -162,10 +163,11 @@ export default [
 
       if (quoted?.message) {
         const qm = quoted.message;
-        if (!videoBuf && qm.videoMessage) videoBuf = await downloadMediaMessage(quoted, 'buffer', {}).catch(() => null);
-        if (!imgBuf && (qm.imageMessage || qm.stickerMessage)) imgBuf = await downloadMediaMessage(quoted, 'buffer', {}).catch(() => null);
+        const safeQuoted = { key: quoted.key || { remoteJid: jid, id: m?.key?.id || '0' }, message: qm };
+        if (!videoBuf && qm.videoMessage) videoBuf = await downloadMediaMessage(safeQuoted, 'buffer', {}).catch(() => null);
+        if (!imgBuf && (qm.imageMessage || qm.stickerMessage)) imgBuf = await downloadMediaMessage(safeQuoted, 'buffer', {}).catch(() => null);
         if (!audioBuf && (qm.audioMessage || (qm.documentMessage && qm.documentMessage.mimetype?.includes('audio')))) {
-          audioBuf = await downloadMediaMessage(quoted, 'buffer', {}).catch(() => null);
+          audioBuf = await downloadMediaMessage(safeQuoted, 'buffer', {}).catch(() => null);
         }
       }
 

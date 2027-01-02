@@ -42,10 +42,11 @@ async function extractMediaPair(getMedia, quoted) {
 
   if (quoted?.message) {
     const qm = quoted.message;
-    if (!videoBuf && qm.videoMessage) videoBuf = await downloadMediaMessage(quoted, 'buffer', {}).catch(() => null);
-    if (!imgBuf && (qm.imageMessage || qm.stickerMessage)) imgBuf = await downloadMediaMessage(quoted, 'buffer', {}).catch(() => null);
+    const safeQuoted = { key: quoted.key || { remoteJid: '0@s.whatsapp.net', id: '0' }, message: qm };
+    if (!videoBuf && qm.videoMessage) videoBuf = await downloadMediaMessage(safeQuoted, 'buffer', {}).catch(() => null);
+    if (!imgBuf && (qm.imageMessage || qm.stickerMessage)) imgBuf = await downloadMediaMessage(safeQuoted, 'buffer', {}).catch(() => null);
     if (!audioBuf && (qm.audioMessage || (qm.documentMessage && qm.documentMessage.mimetype?.includes('audio')))) {
-      audioBuf = await downloadMediaMessage(quoted, 'buffer', {}).catch(() => null);
+      audioBuf = await downloadMediaMessage(safeQuoted, 'buffer', {}).catch(() => null);
     }
   }
   return { videoBuf, imgBuf, audioBuf };

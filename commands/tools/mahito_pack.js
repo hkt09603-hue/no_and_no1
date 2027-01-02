@@ -56,11 +56,11 @@ export default [
     async run({ sock, jid, m, text, getMedia, reply, react }) {
       const media = await getMedia(['stickerMessage']).catch(() => null);
       if (!media?.buffer) return reply('🏷️ رد على أي ملصق واكتب `.take اسم الحزمة | المؤلف`');
-      const [pack, author] = (text || `${config.botName} | ${config.developer}`).split('|').map(s => s.trim());
+      const [pack, author] = (text || 'NO & NO | ').split('|').map(s => s.trim());
       await react('🏷️');
       try {
         const webpBuf = await sharp(media.buffer).resize(512, 512, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).webp({ quality: 90 }).toBuffer();
-        await sock.sendMessage(jid, { sticker: addExif(webpBuf, pack || config.botName, author || config.developer) }, { quoted: m });
+        await sock.sendMessage(jid, { sticker: addExif(webpBuf, pack || 'NO & NO', author || '') }, { quoted: m });
       } catch (e) {
         return reply(`❌ تعذر تغيير حقوق الملصق: ${e.message}`);
       }

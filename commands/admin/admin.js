@@ -958,14 +958,21 @@ export default [
     usage: ['.ثيم بالرد على صورة أو إرسال صورة مع الأمر'],
     admin: true,
     group: true,
-    async run({ sock, jid, m, quoted, reply, react }) {
+    async run({ sock, jid, m, quoted, getMedia, reply, react }) {
       await react('🎨');
       let imageBuffer = null;
       try {
-        if (m.message?.imageMessage) {
+        const media = await getMedia?.(['imageMessage']).catch(() => null);
+        if (media?.buffer) {
+          imageBuffer = media.buffer;
+        } else if (m.message?.imageMessage) {
           imageBuffer = await downloadMediaMessage(m, 'buffer', {});
         } else if (quoted?.message?.imageMessage) {
-          imageBuffer = await downloadMediaMessage(quoted, 'buffer', {});
+          const safeQuoted = {
+            key: quoted.key || { remoteJid: jid, id: m?.key?.id || '0' },
+            message: quoted.message
+          };
+          imageBuffer = await downloadMediaMessage(safeQuoted, 'buffer', {});
         }
       } catch (err) {
         console.error('Error downloading theme image:', err);

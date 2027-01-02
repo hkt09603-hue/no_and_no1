@@ -1,12 +1,19 @@
 import crypto from 'crypto';
+import fs from 'fs';
 import { spawn } from 'child_process';
+import ffmpegStatic from 'ffmpeg-static';
+import ffmpegInstaller from '@ffmpeg-installer/ffmpeg';
 import { rand, randInt, getBuffer, getJson } from '../../lib/utils.js';
+
+const FFMPEG_BIN = (ffmpegStatic && fs.existsSync(ffmpegStatic))
+  ? ffmpegStatic
+  : ((ffmpegInstaller?.path && fs.existsSync(ffmpegInstaller.path)) ? ffmpegInstaller.path : 'ffmpeg');
 
 // تحويل الصوت إلى صيغة OGG Opus للواتساب لتعمل كـ Voice Note نقية بدون أي تلف
 async function toOpusAudio(buffer) {
   return new Promise((resolve, reject) => {
     try {
-      const ffmpeg = spawn('ffmpeg', [
+      const ffmpeg = spawn(FFMPEG_BIN, [
         '-i', 'pipe:0',
         '-vn',
         '-c:a', 'libopus',
