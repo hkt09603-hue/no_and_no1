@@ -9,7 +9,13 @@ import path from 'path';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import sharp from 'sharp';
+import ffmpegStatic from 'ffmpeg-static';
+import ffmpegInstaller from '@ffmpeg-installer/ffmpeg';
 import { synthesizeEdgeTTS } from '../../lib/tts.js';
+
+const FFMPEG_BIN = (ffmpegStatic && fs.existsSync(ffmpegStatic))
+  ? ffmpegStatic
+  : ((ffmpegInstaller?.path && fs.existsSync(ffmpegInstaller.path)) ? ffmpegInstaller.path : 'ffmpeg');
 import { queryMultimodalAI } from '../../lib/no_ai_engine.js';
 
 const execFileAsync = promisify(execFile);
@@ -121,7 +127,7 @@ export default [
         let mime = 'audio/mpeg';
         try {
           fs.writeFileSync(tmpIn, rawBuf);
-          await execFileAsync('ffmpeg', [
+          await execFileAsync(FFMPEG_BIN, [
             '-y', '-i', tmpIn,
             '-af', sel.filter,
             '-c:a', 'libopus', '-b:a', '48k', '-vbr', 'on',

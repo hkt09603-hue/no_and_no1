@@ -10,7 +10,13 @@ import path from 'path';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import sharp from 'sharp';
+import ffmpegStatic from 'ffmpeg-static';
+import ffmpegInstaller from '@ffmpeg-installer/ffmpeg';
 import config from '../../config.js';
+
+const FFMPEG_BIN = (ffmpegStatic && fs.existsSync(ffmpegStatic))
+  ? ffmpegStatic
+  : ((ffmpegInstaller?.path && fs.existsSync(ffmpegInstaller.path)) ? ffmpegInstaller.path : 'ffmpeg');
 import { generateWAMessageFromContent, prepareWAMessageMedia, proto } from '../../lib/baileys.js';
 import { getFixedBannerMedia } from '../../lib/theme_engine.js';
 
@@ -531,7 +537,7 @@ export default [
           .toBuffer();
         fs.writeFileSync(tmpIn, sqBuf);
 
-        await execFileAsync('ffmpeg', [
+        await execFileAsync(FFMPEG_BIN, [
           '-y',
           '-loop', '1',
           '-i', tmpIn,

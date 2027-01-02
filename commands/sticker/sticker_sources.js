@@ -10,9 +10,14 @@ import path from 'path';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import sharp from 'sharp';
+import ffmpegStatic from 'ffmpeg-static';
+import ffmpegInstaller from '@ffmpeg-installer/ffmpeg';
 import config from '../../config.js';
 
 const execFileAsync = promisify(execFile);
+const FFMPEG_BIN = (ffmpegStatic && fs.existsSync(ffmpegStatic))
+  ? ffmpegStatic
+  : ((ffmpegInstaller?.path && fs.existsSync(ffmpegInstaller.path)) ? ffmpegInstaller.path : 'ffmpeg');
 
 function cleanPackTitle(raw, fallback = 'NO & NO') {
   const cleaned = String(raw || '')
@@ -33,7 +38,7 @@ async function videoWebmToAnimatedWebp(buf) {
   const tmpOut = path.join(os.tmpdir(), `tg_out_${id}.webp`);
   try {
     fs.writeFileSync(tmpIn, buf);
-    await execFileAsync('ffmpeg', [
+    await execFileAsync(FFMPEG_BIN, [
       '-y',
       '-i', tmpIn,
       '-vcodec', 'libwebp',
@@ -51,7 +56,7 @@ async function videoWebmToAnimatedWebp(buf) {
       const out = fs.readFileSync(tmpOut);
       if (out.length > 500 && out.length <= 950 * 1024) return out;
       // إعادة ضغط أخف لو الحجم أكبر من حد واتساب
-      await execFileAsync('ffmpeg', [
+      await execFileAsync(FFMPEG_BIN, [
         '-y',
         '-i', tmpIn,
         '-vcodec', 'libwebp',

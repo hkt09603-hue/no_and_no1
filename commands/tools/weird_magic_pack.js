@@ -11,7 +11,13 @@ import crypto from 'crypto';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import sharp from 'sharp';
+import ffmpegStatic from 'ffmpeg-static';
+import ffmpegInstaller from '@ffmpeg-installer/ffmpeg';
 import { numOf, resolvePhone } from '../../lib/utils.js';
+
+const FFMPEG_BIN = (ffmpegStatic && fs.existsSync(ffmpegStatic))
+  ? ffmpegStatic
+  : ((ffmpegInstaller?.path && fs.existsSync(ffmpegInstaller.path)) ? ffmpegInstaller.path : 'ffmpeg');
 import { queryMultimodalAI } from '../../lib/no_ai_engine.js';
 
 const execFileAsync = promisify(execFile);
@@ -223,7 +229,7 @@ export default [
         const tmpOut = path.join(os.tmpdir(), `alien_out_${Date.now()}.ogg`);
         try {
           fs.writeFileSync(tmpIn, media.buffer);
-          await execFileAsync('ffmpeg', [
+          await execFileAsync(FFMPEG_BIN, [
             '-y', '-i', tmpIn,
             '-af', 'asetrate=44100*0.62,aresample=44100,atempo=1.22,flanger=delay=4:depth=5:speed=2,aecho=0.8:0.85:60|120:0.4|0.3',
             '-c:a', 'libopus', '-b:a', '48k', '-vbr', 'on',
