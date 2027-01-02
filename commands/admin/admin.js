@@ -10,7 +10,9 @@ import { downloadMediaMessage } from '@whiskeysockets/baileys';
 
 async function runBotScanOrClean({ sock, jid, g, args, target, isBotAdmin, reply, react }, forceKick = false) {
   await react('🤖');
-  const isKickMode = forceKick || ['طرد', 'kick', 'حذف'].includes((args?.[0] || '').toLowerCase());
+  const arg0 = (args?.[0] || '').toLowerCase();
+  const isKickMode = forceKick || ['طرد', 'kick', 'حذف'].includes(arg0);
+  const includeLinkedInKick = ['ربط', 'مربوط', 'الكل', 'all', 'linked'].includes(arg0) || ['ربط', 'مربوط', 'الكل', 'all', 'linked'].includes((args?.[1] || '').toLowerCase());
   try {
     const meta = await sock.groupMetadata(jid);
     const { activeSubBots } = await import('../../lib/subbot_server.js');
@@ -24,6 +26,29 @@ async function runBotScanOrClean({ sock, jid, g, args, target, isBotAdmin, reply
       ...[...activeSubBots.keys()].map(numOf)
     ].filter(Boolean));
 
+    // 🔍 فحص الأجهزة المرتبطة الفعلي عبر USync لكل أعضاء الجروب (يكتشف أي رقم عامل ربط ويب/كمبيوتر/بوت حتى لو صامت)
+    const linkedDevicesMap = new Map();
+    if (typeof sock.getUSyncDevices === 'function') {
+      const lookupJids = (meta.participants || [])
+        .map(p => p.phoneNumber || p.id)
+        .filter(Boolean);
+      for (let i = 0; i < lookupJids.length; i += 50) {
+        const batch = lookupJids.slice(i, i + 50);
+        try {
+          const devs = await sock.getUSyncDevices(batch, true, false);
+          for (const d of (devs || [])) {
+            const devId = Number(d?.device || 0);
+            if (devId > 0 && d?.user) {
+              const u = numOf(d.user);
+              const arr = linkedDevicesMap.get(u) || [];
+              if (!arr.includes(devId)) arr.push(devId);
+              linkedDevicesMap.set(u, arr);
+            }
+          }
+        } catch {}
+      }
+    }
+
     const detected = g?.detectedBots || {};
     const matches = [];
     for (const p of (meta.participants || [])) {
@@ -31,31 +56,49 @@ async function runBotScanOrClean({ sock, jid, g, args, target, isBotAdmin, reply
       const pidNum = numOf(p.id);
       if (safeNums.has(pn) || safeNums.has(pidNum)) continue;
       const info = detected[pn] || detected[pidNum];
+      const linkedDevs = linkedDevicesMap.get(pn) || linkedDevicesMap.get(pidNum) || [];
+      const hasLinked = linkedDevs.length > 0;
       const isTargeted = target && (numOf(resolvePhone(target) || target) === pn || numOf(target) === pidNum);
-      if (info || isTargeted) {
+      if (info || hasLinked || isTargeted) {
         if (isKickMode && p.admin) continue;
+        if (isKickMode && !info && !isTargeted && !includeLinkedInKick) continue;
+        const reasons = isTargeted
+          ? ['تحديد يدوي من المشرف']
+          : [...(info?.reasons || [])];
+        if (hasLinked) {
+          reasons.push(`مربوط بـ ${linkedDevs.length} جهاز (${linkedDevs.map(d => ':' + d).join(', ')})`);
+        }
         matches.push({
           id: p.id,
           num: pn || pidNum,
           admin: Boolean(p.admin),
-          kind: info?.kind === 'destructive' ? 'destructive' : 'normal',
+          hasLinked,
+          linkedCount: linkedDevs.length,
+          confirmedBot: Boolean(info),
+          kind: info?.kind === 'destructive' ? 'destructive' : (info ? 'normal' : 'linked'),
           count: info?.count || 0,
-          reasons: isTargeted ? ['تحديد يدوي من المشرف'] : (info?.reasons || ['نشاط آلي'])
+          reasons
         });
       }
     }
 
     if (!matches.length) {
-      return reply('🤖 *فحص المجموعة:* لم يتم رصد أي بوتات خارجية (عادية أو تخريب) في سجل الرسائل حتى الآن (تم استثناء بوتاتنا والمطورين).\n💡 *تلميح:* يمكنك تحديد بوت يدوياً بالأمر `.تصفية_بوتات @منشن`.');
+      return reply('🤖 *فحص المجموعة:* لم يتم رصد أي بوتات أو أرقام عاملة ربط أجهزة حالياً (تم استثناء بوتاتنا والمطورين).\n💡 *تلميح:* يمكنك تحديد بوت يدوياً بالأمر `.تصفية_بوتات @منشن`.');
     }
 
     if (!isKickMode) {
       const lines = matches.map((b, i) => {
-        const badge = b.kind === 'destructive' ? '🚨 [تخريب/سبام]' : '🤖 [بوت عادي]';
+        const badge = b.kind === 'destructive'
+          ? '🚨 [بوت تخريب/سبام]'
+          : (b.kind === 'normal' ? '🤖 [بوت مؤكد]' : '🔗 [رقم عامل ربط]');
         const role = b.admin ? ' 👑(مشرف)' : '';
-        return `│ ${i + 1}. ${badge}${role} @${b.num}\n│    📊 ${b.count} رصد — ${b.reasons.join('، ')}`;
+        const statTxt = b.count > 0 ? `${b.count} رصد — ` : '';
+        return `│ ${i + 1}. ${badge}${role} @${b.num}\n│    📊 ${statTxt}${b.reasons.join('، ')}`;
       }).join('\n');
-      return reply(`╭━━━〔 🤖 *البوتات المرصودة (${matches.length})* 〕━━━╮\n│\n${lines}\n│\n│ 💡 لطردهم اكتب: \`.تصفية_بوتات\`\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`, matches.map(b => b.id));
+      return reply(
+        `╭━━━〔 🤖 *كشف البوتات والربط (${matches.length})* 〕━━━╮\n│\n${lines}\n│\n│ 💡 لطرد البوتات المؤكدة: \`.تصفية_بوتات\`\n│ ⚠️ لطرد كل الأرقام العاملة ربط: \`.تصفية_بوتات ربط\`\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`,
+        matches.map(b => b.id)
+      );
     }
 
     if (!isBotAdmin) {
@@ -407,9 +450,9 @@ export default [
 
   {
     name: 'كشف_بوتات',
-    aliases: ['detectbots'],
-    desc: 'كشف البوتات الأخرى الحقيقية في المجموعة (بصمة Baileys + الردود الآلية) — للمشرفين',
-    usage: ['.كشف_بوتات', '.تصفية_بوتات', '.تصفية_بوتات @منشن'],
+    aliases: ['detectbots', 'كشف_الربط', 'كشف_مربوط'],
+    desc: 'كشف البوتات العادية وبوتات التخريب وأي رقم عامل ربط أجهزة (واتساب ويب/بوت) في المجموعة',
+    usage: ['.كشف_بوتات', '.كشف_الربط', '.تصفية_بوتات', '.تصفية_بوتات ربط'],
     admin: true,
     group: true,
     async run(ctx) {
