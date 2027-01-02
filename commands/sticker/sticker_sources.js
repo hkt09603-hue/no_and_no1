@@ -294,8 +294,8 @@ export default [
   {
     name: 'باك_تليجرام',
     aliases: ['تلي', 'ستيكر_تلي', 'حزمة_تلي', 'حزمة_تليجرام', 'تلي_باك', 'tlpack'],
-    desc: 'سحب أي حزمة ستيكرات من تليجرام (ثابتة أو فيديو WebM متحركة حتى 60 ستيكر) بحقوق NO & NO فقط',
-    usage: ['.تلي https://t.me/addstickers/Animals', '.تلي Animals 40'],
+    desc: 'سحب أي حزمة ستيكرات من تليجرام كاملة وتقسيمها تلقائياً على أكثر من حزمة (60 ستيكر لكل حزمة) بحقوق NO & NO فقط',
+    usage: ['.تلي https://t.me/addstickers/tonna_by_TgEmojiBot', '.تلي Animals 40'],
     async run({ sock, jid, m, args, text, reply, react }) {
       const token = process.env.TELEGRAM_BOT_TOKEN;
       if (!token) {
@@ -303,10 +303,10 @@ export default [
       }
 
       const rawLimit = parseInt(args?.[1], 10);
-      const maxCount = (!Number.isNaN(rawLimit) && rawLimit >= 1) ? Math.min(60, rawLimit) : 24;
+      const userLimit = (!Number.isNaN(rawLimit) && rawLimit >= 1) ? Math.min(180, rawLimit) : 180;
       const packName = parseTelegramPackName(args?.[0] || text);
       if (!packName) {
-        return reply('💡 ابعت رابط حزمة تليجرام أو اسمها:\nمثال: `.تلي https://t.me/addstickers/Animals`\nأو مع عدد: `.تلي Animals 40` (حتى 60 ستيكر)');
+        return reply('💡 ابعت رابط حزمة تليجرام أو اسمها:\nمثال: `.تلي https://t.me/addstickers/Animals`\n(لو أكتر من 60 ستيكر هيتبعت تلقائياً على مرتين أو أكثر)');
       }
 
       await react('⏳');
@@ -319,61 +319,91 @@ export default [
           return reply(`❌ تعذر العثور على حزمة تليجرام باسم: *${packName}*`);
         }
 
-        const totalInSet = setData.result.stickers.length;
         const rawList = setData.result.stickers
           .filter(s => !s.is_animated)
-          .slice(0, maxCount);
+          .slice(0, userLimit);
 
         if (!rawList.length) {
           return reply('⚠️ هذه الحزمة كلها بصيغة TGS (Lottie). اختر حزمة ستيكرات ثابتة أو فيديو WebM.');
         }
 
-        const brandedName = cleanPackTitle(setData.result.title, packName);
+        const expectedChunks = Math.ceil(rawList.length / 60);
+        if (expectedChunks > 1) {
+          await reply(`⏳ *تم العثور على ${rawList.length} ستيكر!* سيتم تقسيمها وإرسالها تلقائياً على *${expectedChunks}* حزم...`);
+        }
+
         const stickers = [];
         const seenHashes = new Set();
-        for (const st of rawList) {
-          try {
-            const fRes = await fetch(`https://api.telegram.org/bot${token}/getFile?file_id=${encodeURIComponent(st.file_id)}`, {
-              signal: AbortSignal.timeout(9000)
-            });
-            const fData = await fRes.json();
-            const fp = fData?.result?.file_path;
-            if (!fp) continue;
-            const dl = await fetch(`https://api.telegram.org/file/bot${token}/${fp}`, {
-              signal: AbortSignal.timeout(15000)
-            });
-            if (!dl.ok) continue;
-            const buf = Buffer.from(await dl.arrayBuffer());
 
-            const rawWebp = st.is_video
-              ? await videoWebmToAnimatedWebp(buf)
-              : await toStickerWebp(buf);
+        // تحميل وتحويل على دفعات متوازية (4 في نفس الوقت) لسرعة أعلى
+        const BATCH = 4;
+        for (let i = 0; i < rawList.length; i += BATCH) {
+          const slice = rawList.slice(i, i + BATCH);
+          const results = await Promise.all(slice.map(async (st) => {
+            try {
+              const fRes = await fetch(`https://api.telegram.org/bot${token}/getFile?file_id=${encodeURIComponent(st.file_id)}`, {
+                signal: AbortSignal.timeout(9000)
+              });
+              const fData = await fRes.json();
+              const fp = fData?.result?.file_path;
+              if (!fp) return null;
+              const dl = await fetch(`https://api.telegram.org/file/bot${token}/${fp}`, {
+                signal: AbortSignal.timeout(15000)
+              });
+              if (!dl.ok) return null;
+              const buf = Buffer.from(await dl.arrayBuffer());
+              const rawWebp = st.is_video
+                ? await videoWebmToAnimatedWebp(buf)
+                : await toStickerWebp(buf);
+              if (!rawWebp || rawWebp.length <= 500 || rawWebp.length > 950 * 1024) return null;
+              return { rawWebp, emoji: st.emoji ? [st.emoji] : ['✨'] };
+            } catch {
+              return null;
+            }
+          }));
 
-            if (!rawWebp || rawWebp.length <= 500 || rawWebp.length > 950 * 1024) continue;
-            const h = crypto.createHash('sha256').update(rawWebp).digest('hex');
+          for (const item of results) {
+            if (!item) continue;
+            const h = crypto.createHash('sha256').update(item.rawWebp).digest('hex');
             if (seenHashes.has(h)) continue;
             seenHashes.add(h);
-            // حقن حقوق البوت (EXIF) داخل كل ستيكر منفرد باسم NO & NO فقط
-            stickers.push({ data: addStickerExif(rawWebp, BOT_NAME_ONLY, ''), emojis: st.emoji ? [st.emoji] : ['✨'] });
-          } catch {}
+            stickers.push({
+              data: addStickerExif(item.rawWebp, BOT_NAME_ONLY, ''),
+              emojis: item.emoji
+            });
+          }
         }
 
         if (!stickers.length) {
           return reply('❌ تعذر تنزيل أو تحويل أي ستيكرات من الحزمة.');
         }
 
-        const cover = await makeCoverPng(stickers[0].data);
-        await sock.sendMessage(jid, {
-          stickerPack: {
-            name: brandedName,
-            publisher: BOT_PUBLISHER,
-            description: `© ${BOT_NAME_ONLY}`,
-            cover,
-            stickers
+        // تقسيم تلقائي بحد واتساب الأقصى (60 ستيكر لكل حزمة)
+        const CHUNK_SIZE = 60;
+        const chunks = [];
+        for (let i = 0; i < stickers.length; i += CHUNK_SIZE) {
+          chunks.push(stickers.slice(i, i + CHUNK_SIZE));
+        }
+
+        for (let idx = 0; idx < chunks.length; idx++) {
+          const part = chunks[idx];
+          const cover = await makeCoverPng(part[0].data);
+          await sock.sendMessage(jid, {
+            stickerPack: {
+              name: BOT_NAME_ONLY,
+              publisher: BOT_PUBLISHER,
+              description: `© ${BOT_NAME_ONLY}`,
+              cover,
+              stickers: part
+            }
+          }, { quoted: m });
+          if (idx + 1 < chunks.length) {
+            await new Promise(r => setTimeout(r, 800));
           }
-        }, { quoted: m });
-        if (totalInSet > maxCount) {
-          await reply(`✅ تم إرسال *${stickers.length}* ستيكر من أصل *${totalInSet}* — لسحب عدد أكبر: \`.تلي ${packName} ${Math.min(60, totalInSet)}\``);
+        }
+
+        if (chunks.length > 1) {
+          await reply(`✅ تم إرسال الحزمة كاملة (*${stickers.length}* ستيكر) على *${chunks.length}* أجزاء بحقوق *${BOT_NAME_ONLY}*!`);
         }
         await react('✅');
       } catch (e) {
