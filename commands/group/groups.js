@@ -56,13 +56,18 @@ export default [
       reply('✅ تم حفظ نص الترحيب المخصص بنجاح.');
     } },
 
-  { name: 'توديع', aliases: ['goodbye', 'bye'], desc: 'تشغيل أو إيقاف رسالة توديع المغادرين', admin: true,
-    async run({ g, args, reply }) {
-      const v = parseToggle(args[0]);
-      if (v === null) return reply(usage('توديع'));
+  { name: 'توديع', aliases: ['goodbye', 'bye'], desc: 'تشغيل أو إيقاف رسالة توديع المغادرين بكارت بصري احترافي', admin: true,
+    async run({ g, args, text, reply }) {
+      const arg = String(text || args[0] || '').trim().toLowerCase();
+      const offWords = ['تعطيل', 'ايقاف', 'إيقاف', 'قفل', 'اطفاء', 'إطفاء', 'off', '0', 'لا'];
+      const onWords = ['تفعيل', 'تشغيل', 'فتح', 'on', '1', 'نعم'];
+      let v;
+      if (offWords.some(w => arg.includes(w))) v = false;
+      else if (onWords.some(w => arg.includes(w))) v = true;
+      else v = !g.bye;
       g.bye = v;
       save();
-      reply(`👋 رسالة توديع المغادرين: *${onoff(v)}*`);
+      reply(`👋 رسالة توديع المغادرين (بكارت التوديع المطور): *${onoff(v)}*`);
     } },
 
   { name: 'ضبط_توديع', aliases: ['setbye'], desc: 'تخصيص نص التوديع ({user} {group} {count})', admin: true,
