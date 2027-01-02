@@ -628,7 +628,12 @@ export async function handle(sock, m) {
     const payload = { ...content };
     return sock.sendMessage(jid, { ...payload, contextInfo: { ...(payload.contextInfo || {}), ...channelContext } }, { quoted: m });
   };
-  const react = emoji => sock.sendMessage(jid, { react: { text: emoji, key: m.key } }).catch(() => {});
+  let _didStickerReact = false;
+  const react = async emoji => {
+    if (_didStickerReact) return;
+    _didStickerReact = true;
+    return sendStickerReact(sock, jid, m.key, emoji || '☑️');
+  };
 
   // ===== التوأم الرقمي للمطور في الخاص معطل بناءً على طلب المطور =====
 
