@@ -116,19 +116,51 @@ async function makeCoverPng(webpBuf) {
 const packSearchCursor = new Map();
 
 const CURATED_TG_PACKS = {
-  رعب: ['HorrorStickers', 'HalloweenStickers'],
-  horror: ['HorrorStickers', 'HalloweenStickers'],
-  اشباح: ['HalloweenStickers', 'HorrorStickers'],
-  انمي: ['Anime', 'Reactions'],
-  anime: ['Anime', 'Reactions'],
-  قطط: ['CuteCats', 'Animals'],
-  cats: ['CuteCats', 'Animals'],
-  رياكشن: ['Reactions', 'Anime'],
-  رياكشنات: ['Reactions', 'Anime'],
-  عربي: ['Arabic'],
-  اسلامي: ['Arabic'],
-  حيوانات: ['Animals'],
-  animals: ['Animals']
+  // مصري وأفلام وممثلين
+  مصري: ['Egyptianmemes', 'EgyptianMovies', 'MohamedSaad', 'MohamedHenedy', 'Mekky', 'AdelEmam', 'Ramezgalal', 'Tamerhosny', 'Egyptian'],
+  مصرية: ['Egyptianmemes', 'EgyptianMovies', 'MohamedSaad', 'MohamedHenedy', 'Mekky', 'AdelEmam'],
+  egypt: ['Egyptianmemes', 'EgyptianMovies', 'MohamedSaad', 'MohamedHenedy', 'Mekky', 'AdelEmam'],
+  egyptian: ['Egyptianmemes', 'EgyptianMovies', 'MohamedSaad', 'MohamedHenedy', 'Mekky', 'AdelEmam'],
+  افلام: ['EgyptianMovies', 'MohamedSaad', 'MohamedHenedy', 'Mekky', 'AdelEmam', 'Elkebeer'],
+  هنيدي: ['MohamedHenedy', 'EgyptianMovies'],
+  اللمبي: ['MohamedSaad', 'EgyptianMovies'],
+  عادل_امام: ['AdelEmam', 'EgyptianMovies'],
+  مكي: ['Mekky', 'Elkebeer'],
+  رامز: ['Ramezgalal'],
+  تامر: ['Tamerhosny'],
+  // ميمز وضحك وكوميكس
+  ميمز: ['funnyarabic', 'Egyptianmemes', 'Arabicquotes', 'ClassicMemes', 'ArabicMemes', 'arabmemes', 'memefaces', 'Trollface', 'StickerMemes'],
+  memes: ['ClassicMemes', 'Egyptianmemes', 'ArabicMemes', 'memefaces', 'Trollface', 'StickerMemes'],
+  ضحك: ['funnyarabic', 'Egyptianmemes', 'ClassicMemes', 'Trollface', 'ArabReactions'],
+  كوميدي: ['Egyptianmemes', 'MohamedSaad', 'MohamedHenedy', 'funnyarabic', 'Mekky'],
+  كوميكس: ['funnyarabic', 'Egyptianmemes', 'Arabicquotes', 'ArabicMemes'],
+  // رياكشنات
+  رياكشن: ['ArabReactions', 'reactionspack', 'Reactionpack', 'FunnyReactions', 'ArabicReactions', 'AnimeReactions', 'Catreactions'],
+  رياكشنات: ['ArabReactions', 'reactionspack', 'Reactionpack', 'FunnyReactions', 'ArabicReactions', 'AnimeReactions', 'Catreactions'],
+  reactions: ['ArabReactions', 'reactionspack', 'Reactionpack', 'FunnyReactions', 'AnimeReactions'],
+  // عربي وإسلامي ورمضان
+  عربي: ['funnyarabic', 'Arabicquotes', 'ARABIC_stickers', 'ArabReactions', 'ArabicMemes', 'Iraqmemes', 'Gulfmemes', 'SaudiMemes', 'ArabicText'],
+  arabic: ['funnyarabic', 'Arabicquotes', 'ARABIC_stickers', 'ArabReactions', 'ArabicMemes', 'ArabicText'],
+  اسلامي: ['azkar', 'Islamstickers', 'Islamicstickers', 'RamadanMemes'],
+  اذكار: ['azkar', 'Islamstickers', 'Islamicstickers'],
+  رمضان: ['RamadanMemes', 'Islamstickers', 'azkar'],
+  // كورة وكرتون
+  كورة: ['Zamalek', 'MohamedSalah'],
+  صلاح: ['MohamedSalah'],
+  زمالك: ['Zamalek'],
+  كرتون: ['tomjerry'],
+  // رعب وأشباح
+  رعب: ['SCARYSTICKERS', 'HorrorPack', 'CreepyStickers', 'HalloweenStickers', 'HorrorStickers'],
+  horror: ['SCARYSTICKERS', 'HorrorPack', 'CreepyStickers', 'HalloweenStickers', 'HorrorStickers'],
+  اشباح: ['CreepyStickers', 'HalloweenStickers', 'SCARYSTICKERS', 'HorrorPack'],
+  // أنمي
+  انمي: ['AttackOnTitanStickers', 'DemonSlayer', 'AnimeReactions', 'NarutoStickers', 'Jujutsukaisen', 'OnePieceStickers', 'DragonBall', 'Anime'],
+  anime: ['AttackOnTitanStickers', 'DemonSlayer', 'AnimeReactions', 'NarutoStickers', 'Jujutsukaisen', 'OnePieceStickers', 'DragonBall', 'Anime'],
+  // قطط وحيوانات
+  قطط: ['Catreactions', 'catmemes', 'cryingcat', 'AngryCats', 'CuteCats'],
+  cats: ['Catreactions', 'catmemes', 'cryingcat', 'AngryCats', 'CuteCats'],
+  حيوانات: ['Animals', 'DogMemes', 'catmemes', 'Cheems', 'Catreactions'],
+  animals: ['Animals', 'DogMemes', 'catmemes', 'Cheems']
 };
 
 async function translateToEnglishShort(query) {
@@ -484,7 +516,7 @@ export default [
     usage: ['.حزم_جاهزة', '.حزم_جاهزة رعب', '.حزم_جاهزة انمي'],
     async run({ sock, jid, m, text, reply, react }) {
       const key = String(text || '').trim().toLowerCase();
-      const availKeys = ['رعب', 'انمي', 'قطط', 'رياكشنات', 'عربي', 'حيوانات'];
+      const availKeys = ['مصري', 'ميمز', 'رياكشنات', 'افلام', 'عربي', 'اسلامي', 'كورة', 'كرتون', 'انمي', 'رعب', 'قطط', 'حيوانات'];
       if (!CURATED_TG_PACKS[key]) {
         const list = availKeys.map(k => `│ • \`.حزم_جاهزة ${k}\``).join('\n');
         return reply(
