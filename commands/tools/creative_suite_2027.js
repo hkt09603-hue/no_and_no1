@@ -128,6 +128,45 @@ async function downloadPodcastAudio(url) {
   return buf.subarray(0, 22 * 1024 * 1024);
 }
 
+async function stripPodcastMetadataAndAds(audioBuf, cleanTitle = 'NO & NO Podcast') {
+  const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const tmpIn = path.join(os.tmpdir(), `pod_raw_${id}.mp3`);
+  const tmpOut = path.join(os.tmpdir(), `pod_clean_${id}.mp3`);
+  try {
+    fs.writeFileSync(tmpIn, audioBuf);
+    // إزالة كل حقوق وبيانات المصدر الأصلية (ID3/Artist/Album/URLs) ووضع حقوق NO & NO فقط
+    await execFileAsync(FFMPEG_BIN, [
+      '-y', '-i', tmpIn,
+      '-map', '0:a:0',
+      '-map_metadata', '-1',
+      '-metadata', `title=${cleanTitle}`,
+      '-metadata', 'artist=NO & NO',
+      '-metadata', 'album=NO & NO',
+      '-metadata', 'publisher=NO & NO',
+      '-metadata', 'comment=NO & NO',
+      '-c:a', 'copy',
+      tmpOut
+    ], { timeout: 30000 }).catch(async () => {
+      await execFileAsync(FFMPEG_BIN, [
+        '-y', '-i', tmpIn,
+        '-map', '0:a:0',
+        '-map_metadata', '-1',
+        '-metadata', `title=${cleanTitle}`,
+        '-metadata', 'artist=NO & NO',
+        '-metadata', 'album=NO & NO',
+        '-c:a', 'libmp3lame', '-b:a', '64k',
+        tmpOut
+      ], { timeout: 45000 });
+    });
+    return fs.existsSync(tmpOut) ? fs.readFileSync(tmpOut) : audioBuf;
+  } catch {
+    return audioBuf;
+  } finally {
+    try { fs.rmSync(tmpIn, { force: true }); } catch {}
+    try { fs.rmSync(tmpOut, { force: true }); } catch {}
+  }
+}
+
 async function runRealPodcastSearch({ sock, jid, m, text, reply, react }) {
   const raw = String(text || '').trim();
   const numMatch = raw.match(/^(\d+)\s+(.+)$/);
@@ -135,8 +174,8 @@ async function runRealPodcastSearch({ sock, jid, m, text, reply, react }) {
   const query = (numMatch ? numMatch[2] : raw).trim();
   if (!query) {
     return reply(
-      '🔍 *محرك بحث البودكاست الحقيقي:*\n' +
-      'اكتب اسم الموضوع أو البودكاست:\n' +
+      '🔍 *محرك بحث البودكاست (NO & NO):*\n' +
+      'اكتب اسم الموضوع:\n' +
       '• `.بحث_بودكاست الاسلام`\n' +
       '• `.بحث_بودكاست الحياة`\n' +
       '• `.بحث_بودكاست تطوير الذات`\n' +
@@ -147,23 +186,26 @@ async function runRealPodcastSearch({ sock, jid, m, text, reply, react }) {
   try {
     const eps = await searchRealPodcastEpisodes(query, 10);
     if (!eps.length) {
-      return reply(`❌ لم أجد حلقات بودكاست مطابقة لـ *${query}*. جرب كلمة أخرى أو اكتب \`.بودكاست ${query}\` لتوليد حلقة ذكاء اصطناعي.`);
+      return reply(`❌ لم أجد حلقات بودكاست مطابقة لـ *${query}*. جرب كلمة أخرى أو اكتب \`.بودكاست ${query}\`.`);
     }
     const chosen = eps[Math.min(pickIdx, eps.length - 1)];
-    const listTxt = eps.slice(0, 5).map((e, i) =>
-      `│ ${i === Math.min(pickIdx, eps.length - 1) ? '▶️' : `${i + 1}.`} *${e.title.slice(0, 48)}*\n│    🎙️ ${e.podcast.slice(0, 35)} (${e.mins} د)`
-    ).join('\n');
+    const cleanTitle = chosen.title.replace(/(?:@|https?:\/\/|t\.me\/)\S+/gi, '').trim().slice(0, 48) || query;
+    const listTxt = eps.slice(0, 5).map((e, i) => {
+      const t = e.title.replace(/(?:@|https?:\/\/|t\.me\/)\S+/gi, '').trim().slice(0, 48);
+      return `│ ${i === Math.min(pickIdx, eps.length - 1) ? '▶️' : `${i + 1}.`} *${t}* (${e.mins} د)`;
+    }).join('\n');
 
     await reply(
-      `╭━━━〔 🎧 *نتائج بحث البودكاست: ${query}* 〕━━━╮\n│\n${listTxt}\n│\n│ ⏳ جاري تحميل الحلقة المختارة وإرسالها...\n│ 💡 لاختيار حلقة تانية: \`.بحث_بودكاست 2 ${query}\`\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`
+      `╭━━━〔 🎧 *بودكاست NO & NO: ${query}* 〕━━━╮\n│\n${listTxt}\n│\n│ ⏳ جاري تجهيز الحلقة بحقوق *NO & NO*...\n│ 💡 لاختيار حلقة تانية: \`.بحث_بودكاست 2 ${query}\`\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`
     );
 
-    const audioBuf = await downloadPodcastAudio(chosen.url);
+    const rawBuf = await downloadPodcastAudio(chosen.url);
+    const cleanBuf = await stripPodcastMetadataAndAds(rawBuf, cleanTitle);
     await sock.sendMessage(jid, {
-      audio: audioBuf,
+      audio: cleanBuf,
       mimetype: 'audio/mpeg',
       ptt: false,
-      fileName: `${chosen.title.slice(0, 30)}.mp3`
+      fileName: `NO & NO - ${cleanTitle.slice(0, 28)}.mp3`
     }, { quoted: m });
     await react('✅');
   } catch (e) {
@@ -198,6 +240,7 @@ export default [
           `اكتب سكريبت حلقة بودكاست مصرية كاملة وعميقة وشيقة جداً بالعامية المصرية بين مذيعين (Kareem و Nour) عن: "${topic}".\n` +
           `الشروط:\n` +
           `- 14 إلى 16 سطر حواري غني (كل سطر من 18 إلى 28 كلمة فيها أمثلة حقيقية ونصائح وحوار طبيعي).\n` +
+          `- ممنوع تماماً ذكر أي إعلانات أو رعاة أو ترويج أو روابط أو أسماء قنوات خارجية؛ اسم البودكاست هو "NO & NO" فقط.\n` +
           `- ممنوع كتابة أي أوصاف مسرحية مثل (يبتسم) أو (موسيقى) أو نجوم *.\n` +
           `- اكتب كل سطر بالصيغة دي بالظبط:\n` +
           `Kareem: ...\n` +
