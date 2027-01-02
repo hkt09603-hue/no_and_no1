@@ -95,7 +95,7 @@ export default [
           ? fs.readFileSync(badgePath)
           : await makeBadgeStickerPng('#38bdf8', '#0284c7', '✓');
 
-        const pub = `${config.botName} • ${config.developer}`;
+        const pub = 'NO & NO';
         const stickers = [];
         if (media?.buffer) {
           const userStk = await sharp(media.buffer)
@@ -120,7 +120,7 @@ export default [
           stickerPack: {
             name: packName,
             publisher: pub,
-            description: `حزمة ملصقات رسمية — حقوق: ${config.botName}`,
+            description: '© NO & NO',
             cover: coverPng,
             stickers
           }

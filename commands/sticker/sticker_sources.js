@@ -17,7 +17,8 @@ import config from '../../config.js';
 import { addStickerExif } from '../../lib/sound_sticker.js';
 import { queryMultimodalAI } from '../../lib/no_ai_engine.js';
 
-const BOT_PUBLISHER = `${config.botName} • ${config.developer}`;
+const BOT_NAME_ONLY = 'NO & NO';
+const BOT_PUBLISHER = BOT_NAME_ONLY;
 
 const execFileAsync = promisify(execFile);
 const FFMPEG_BIN = (ffmpegStatic && fs.existsSync(ffmpegStatic))
@@ -29,12 +30,15 @@ function cleanPackTitle(raw, fallback = 'NO & NO') {
     .replace(/https?:\/\/\S+/gi, '')
     .replace(/t\.me\/\S+/gi, '')
     .replace(/@[A-Za-z0-9_]+/g, '')
+    .replace(/\b(pack\s*)?by\b.*$/gi, '')
     .replace(/::|\|\s*$/g, '')
+    .replace(/[:|_\-]+\s*$/g, '')
     .replace(/\s*\|\s*/g, ' ')
+    .replace(/\b(horrorstickers|stickers?)\b/gi, '')
     .replace(/\s{2,}/g, ' ')
     .trim();
   const base = cleaned || fallback;
-  return `${base.slice(0, 28)} • ${config.botName}`.slice(0, 42);
+  return base && base !== BOT_NAME_ONLY ? `${BOT_NAME_ONLY} • ${base.slice(0, 26)}` : BOT_NAME_ONLY;
 }
 
 async function videoWebmToAnimatedWebp(buf) {
@@ -380,7 +384,7 @@ export default [
           stickerPack: {
             name: brandedName,
             publisher: BOT_PUBLISHER,
-            description: `حزمة ملصقات رسمية — حقوق: ${config.botName}`,
+            description: `© ${BOT_NAME_ONLY}`,
             cover,
             stickers
           }
@@ -414,14 +418,19 @@ export default [
           for (const packName of candidates.slice(0, 6)) {
             const pack = await fetchTelegramStickerPack(packName, tgToken, 16).catch(() => null);
             if (pack && pack.stickers.length >= 3) {
-              const cover = await makeCoverPng(pack.stickers[0].data);
+              const brandedTitle = cleanPackTitle(q, q);
+              const stampedStickers = pack.stickers.map(s => ({
+                ...s,
+                data: addStickerExif(s.data, brandedTitle, BOT_PUBLISHER)
+              }));
+              const cover = await makeCoverPng(stampedStickers[0].data);
               await sock.sendMessage(jid, {
                 stickerPack: {
-                  name: cleanPackTitle(pack.title, q),
-                  publisher: `${config.botName} • ${config.developer}`,
-                  description: `حزمة ملصقات رسمية — حقوق: ${config.botName}`,
+                  name: brandedTitle,
+                  publisher: BOT_PUBLISHER,
+                  description: `© ${BOT_NAME_ONLY}`,
                   cover,
-                  stickers: pack.stickers
+                  stickers: stampedStickers
                 }
               }, { quoted: m });
               await react('✅');
@@ -477,7 +486,7 @@ export default [
           stickerPack: {
             name: packTitle,
             publisher: BOT_PUBLISHER,
-            description: `حزمة ملصقات ${key} رسمية — حقوق: ${config.botName}`,
+            description: `© ${BOT_NAME_ONLY}`,
             cover,
             stickers
           }
