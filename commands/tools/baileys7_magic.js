@@ -102,17 +102,17 @@ export default [
             .resize(512, 512, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
             .webp({ quality: 90 })
             .toBuffer();
-          stickers.push({ data: addStickerExif(userStk, packName, pub), emojis: ['🔥', '✨'] });
+          stickers.push({ data: addStickerExif(userStk, pub, ''), emojis: ['🔥', '✨'] });
         }
 
         stickers.push(
-          { data: addStickerExif(badgeBuf, packName, pub), emojis: ['☑️', '💎'] },
-          { data: addStickerExif(await makeBadgeStickerPng('#8b5cf6', '#ec4899', 'VIP'), packName, pub), emojis: ['👑', '⭐'] },
-          { data: addStickerExif(await makeBadgeStickerPng('#10b981', '#06b6d4', 'OK'), packName, pub), emojis: ['✅', '👍'] }
+          { data: addStickerExif(badgeBuf, pub, ''), emojis: ['☑️', '💎'] },
+          { data: addStickerExif(await makeBadgeStickerPng('#8b5cf6', '#ec4899', 'VIP'), pub, ''), emojis: ['👑', '⭐'] },
+          { data: addStickerExif(await makeBadgeStickerPng('#10b981', '#06b6d4', 'OK'), pub, ''), emojis: ['✅', '👍'] }
         );
 
         const coverPng = await sharp(stickers[0].data)
-          .resize(96, 96, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+          .resize(252, 252, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
           .png()
           .toBuffer();
 

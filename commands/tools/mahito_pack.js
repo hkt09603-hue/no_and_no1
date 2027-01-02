@@ -14,6 +14,8 @@ import { queryCustomAI } from '../../lib/no_ai_engine.js';
 import { synthesizeEdgeTTS, getUserVoice } from '../../lib/tts.js';
 import { addStickerExif as addExif } from '../../lib/sound_sticker.js';
 import { uniqueCommands } from '../../lib/loader.js';
+import { activeSubBots } from '../../lib/subbot_server.js';
+import { electGroupSpeaker } from '../../lib/anti_conflict.js';
 
 const execFileAsync = promisify(execFile);
 const FFMPEG = ffmpegStatic || 'ffmpeg';
@@ -193,13 +195,28 @@ export default [
     category: 'admin',
     admin: true,
     group: true,
-    desc: 'تفعيل/إيقاف منع تضارب ردود البوتات في الروم',
+    desc: 'تفعيل/إيقاف منع تضارب البوتات — البوت الأدمن فقط هو اللي هيتكلم ويرد',
     usage: ['.حل_التعارضات تشغيل', '.حل_التعارضات إيقاف'],
-    async run({ g, args, reply }) {
+    async run({ sock, g, meta, args, reply, react }) {
       const a = (args[0] || '').toLowerCase();
-      if (['تشغيل', 'on', '1'].includes(a)) { g.antiConflict = true; saveNow(); return reply('🤝 تم *تفعيل حل التعارضات* في الروم!'); }
-      if (['إيقاف', 'ايقاف', 'off', '0'].includes(a)) { g.antiConflict = false; saveNow(); return reply('⭕ تم *إيقاف حل التعارضات*.'); }
-      return reply(`🤝 حالة حل التعارضات: *${g.antiConflict ? 'مفعّل ✅' : 'متوقف ❌'}*`);
+      const el = meta ? electGroupSpeaker(meta, activeSubBots, sock) : null;
+      const statusSuffix = el?.speakerNum
+        ? `\n👑 *المتحدث المعتمد حالياً:* +${el.speakerNum} ${el.isAdminBot ? '(البوت الأدمن)' : '(احتياطي)'}`
+        : '';
+      if (['تشغيل', 'on', '1'].includes(a)) {
+        g.antiConflict = true;
+        saveNow();
+        await react('🤝');
+        return reply(`🤝 تم *تفعيل حل التعارضات* في الروم — *البوت الأدمن فقط* هو اللي هيتكلم!${statusSuffix}`);
+      }
+      if (['إيقاف', 'ايقاف', 'off', '0'].includes(a)) {
+        g.antiConflict = false;
+        saveNow();
+        await react('⭕');
+        return reply('⭕ تم *إيقاف حل التعارضات*.');
+      }
+      const active = Boolean(g.antiConflict || db.settings.antiConflict);
+      return reply(`🤝 حالة حل التعارضات: *${active ? 'مفعّل ✅ (الأولوية للبوت الأدمن)' : 'متوقف ❌'}*${active ? statusSuffix : ''}`);
     }
   },
   {

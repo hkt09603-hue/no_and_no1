@@ -1,47 +1,13 @@
 import sharp from 'sharp';
-import config from '../../config.js';
 import { getBuffer, isUrl } from '../../lib/utils.js';
+import { addStickerExif } from '../../lib/sound_sticker.js';
 
 const CLEAR = { r: 0, g: 0, b: 0, alpha: 0 };
 
-function addExif(webpBuf, pack = config.botName, author = config.developer) {
-  try {
-    const json = JSON.stringify({
-      'sticker-pack-id': 'com.noandno.bot.' + Date.now(),
-      'sticker-pack-name': pack,
-      'sticker-pack-publisher': author,
-      'emojis': ['🤖', '✨'],
-    });
-    const jsonBuf = Buffer.from(json, 'utf8');
-    const exif = Buffer.from([
-      0x49, 0x49, 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00,
-      0x01, 0x00, 0x41, 0x57, 0x07, 0x00, 0x00, 0x00,
-      0x00, 0x00, 0x16, 0x00, 0x00, 0x00,
-    ]);
-    exif.writeUInt32LE(jsonBuf.length, 14);
-    const exifPayload = Buffer.concat([exif, jsonBuf]);
-    const exifLen = exifPayload.length;
-    const exifChunkHeader = Buffer.from([0x45, 0x58, 0x49, 0x46, 0x00, 0x00, 0x00, 0x00]);
-    exifChunkHeader.writeUInt32LE(exifLen, 4);
-    const paddedPayload = exifLen % 2 !== 0 ? Buffer.concat([exifPayload, Buffer.alloc(1)]) : exifPayload;
-    const chunk = Buffer.concat([exifChunkHeader, paddedPayload]);
-
-    if (webpBuf.length > 12 && webpBuf.toString('ascii', 0, 4) === 'RIFF' && webpBuf.toString('ascii', 8, 12) === 'WEBP') {
-      if (webpBuf.indexOf('EXIF') !== -1) return webpBuf;
-      const riffSize = webpBuf.readUInt32LE(4) + chunk.length;
-      const newHeader = Buffer.alloc(8);
-      newHeader.write('RIFF', 0);
-      newHeader.writeUInt32LE(riffSize, 4);
-      return Buffer.concat([newHeader, webpBuf.subarray(8), chunk]);
-    }
-  } catch (e) {
-    console.error('exif injection error:', e);
-  }
-  return webpBuf;
-}
+const addExif = (webpBuf) => addStickerExif(webpBuf, 'NO & NO', '');
 
 const toSticker = async (buf) => {
-  const webp = await sharp(buf).resize(512, 512, { fit: 'contain', background: CLEAR }).webp().toBuffer();
+  const webp = await sharp(buf).resize(512, 512, { fit: 'contain', background: CLEAR }).webp({ quality: 88, alphaQuality: 100 }).toBuffer();
   return addExif(webp);
 };
 
@@ -96,12 +62,18 @@ export default [
       await send({ sticker: addExif(webp) });
     } },
 
-  { name: 'ملصق_رابط', aliases: ['urlsticker'], desc: 'تحويل صورة من رابط مباشر لملصق',
+  { name: 'ملصق_رابط', aliases: ['urlsticker'], desc: 'تحويل صورة من رابط مباشر لملصق بحقوق NO & NO',
     async run({ text, send, reply, react }) {
-      if (!isUrl(text)) return reply('اكتب رابط صورة مباشر صالح.\nمثال: */ملصق_رابط https://site.com/image.jpg*');
+      if (!isUrl(text)) return reply('اكتب رابط صورة مباشر صالح.\nمثال: `.ملصق_رابط https://site.com/image.jpg`');
       await react('⏳');
-      const { buffer } = await getBuffer(text);
-      await send({ sticker: await toSticker(buffer) });
+      try {
+        const { buffer } = await getBuffer(text);
+        await send({ sticker: await toSticker(buffer) });
+        await react('✅');
+      } catch (e) {
+        await react('❌');
+        return reply(`❌ تعذر تحميل الصورة من الرابط: ${e.message}`);
+      }
     } },
 
   { name: 'ابيض_واسود', aliases: ['gray', 'bw'], desc: 'تحويل الصورة إلى الأبيض والأسود الكلاسيكي',

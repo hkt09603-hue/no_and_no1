@@ -33,22 +33,19 @@ export default [
         }
         if (!buf) throw new Error('تعذر تحميل الوسائط المطلوبة');
 
-        let webpBuf;
+        let finalSticker;
         if (media?.type === 'videoMessage' || quoted?.message?.videoMessage) {
-          // فيديو قصير لملصق متحرك
-          webpBuf = await sharp(buf, { animated: true })
-            .resize(512, 512, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
-            .webp({ quality: 65, effort: 4 })
-            .toBuffer();
+          // فيديو قصير لملصق متحرك عبر ffmpeg + VP8X EXIF
+          const anim = await videoToAnimatedWebp(buf, { pack: 'NO & NO', author: '' });
+          finalSticker = anim.buffer;
         } else {
           // صورة لملصق ثابت
-          webpBuf = await sharp(buf)
+          const webpBuf = await sharp(buf)
             .resize(512, 512, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
-            .webp({ quality: 80 })
+            .webp({ quality: 88, alphaQuality: 100 })
             .toBuffer();
+          finalSticker = addExif(webpBuf, 'NO & NO', '');
         }
-
-        const finalSticker = addExif(webpBuf);
         await sock.sendMessage(jid, {
           sticker: finalSticker
         }, { quoted: m });
