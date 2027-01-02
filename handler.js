@@ -726,6 +726,11 @@ export async function handle(sock, m) {
         if (lower.includes(w)) { sock.sendMessage(jid, { react: { text: em, key: m.key } }).catch(() => {}); break; }
       }
     }
+    if (g.memberReacts && !m.key.fromMe) {
+      const mrNum = numOf(resolvePhone(sender) || sender);
+      const mrEm = g.memberReacts[mrNum];
+      if (mrEm) sock.sendMessage(jid, { react: { text: mrEm, key: m.key } }).catch(() => {});
+    }
     if (text && g.stickerReacts && !m.key.fromMe) {
       const lower = text.toLowerCase().trim();
       const b64 = g.stickerReacts[lower];
@@ -1040,6 +1045,10 @@ export async function handle(sock, m) {
   if (isGroup && games.has(jid) && text) {
     const activeGame = games.get(jid);
     if (activeGame && activeGame.until > Date.now()) {
+      if (typeof activeGame.onMessage === 'function') {
+        const handled = await activeGame.onMessage(text, { sock, jid, m, sender, reply, react }).catch(() => false);
+        if (handled) return;
+      }
       if (activeGame.type === 'guess') {
         const n = parseInt(text.trim());
         if (!isNaN(n) && n >= 1 && n <= 20) {
