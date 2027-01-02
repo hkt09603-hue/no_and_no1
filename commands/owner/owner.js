@@ -5,6 +5,7 @@
 import config from '../../config.js';
 import os from 'os';
 import { db, save } from '../../lib/db.js';
+import { buildDeveloperBroadcastPayload, formatDeveloperBroadcast } from '../../lib/broadcast_helper.js';
 
 export default [
   {
@@ -61,23 +62,57 @@ export default [
 
   {
     name: 'انضمو',
-    aliases: ['اذاعة_جروبات', 'broadcast', 'bc'],
-    desc: 'إذاعة رسالة لجميع مجموعات البوت بنقرة واحدة',
-    usage: ['.انضمو <الرسالة>'],
+    aliases: ['اذاعة_جروبات', 'broadcast', 'bc', 'اذاعة'],
+    desc: 'إذاعة رسمية من المطور لجميع المجموعات (نص أو بالرد على صورة/فيديو/صوت + دعم @الجميع)',
+    usage: ['.اذاعة <الرسالة>', '.اذاعة الكل <الرسالة> (مع منشن مخفي للجميع)', 'رد على صورة/فيديو واكتب: .اذاعة <وصف>'],
     owner: true,
-    async run({ sock, text, reply }) {
-      if (!text) return reply('💡 اكتب نص الإذاعة بعد الأمر!');
-      const groups = Object.keys(db.groups || {});
-      await reply(`📢 جاري إرسال الإذاعة إلى ${groups.length} مجموعة...`);
-      let sent = 0;
-      for (const gid of groups) {
-        try {
-          await sock.sendMessage(gid, { text: `╭━━━〔 📢 *إذاعة رسمية من إدارة البوت* 〕━━━╮\n\n${text}\n\n╰━━━━━━━━━━━━━━━━━━━━━╯` });
-          sent++;
-          await new Promise(r => setTimeout(r, 1500));
-        } catch {}
+    async run({ sock, text, getMedia, reply, react }) {
+      const media = await getMedia?.(['imageMessage', 'videoMessage', 'audioMessage', 'stickerMessage']).catch(() => null);
+      const raw = String(text || '').trim();
+      const mentionAll = /^(?:الكل|منشن)\s+/i.test(raw);
+      const cleanText = mentionAll ? raw.replace(/^(?:الكل|منشن)\s+/i, '').trim() : raw;
+      if (!cleanText && !media?.buffer) {
+        return reply('👑 *طريقة استخدام الإذاعة المطوّرة:*\n• `.اذاعة <الرسالة>`\n• `.اذاعة الكل <الرسالة>` (مع منشن للجميع)\n• أو رد على صورة/فيديو/صوت واكتب `.اذاعة`');
       }
-      return reply(`✅ تم إرسال الإذاعة بنجاح إلى ${sent} مجموعة!`);
+      await react('👑');
+      let liveChats = {};
+      try { liveChats = await sock.groupFetchAllParticipating(); } catch {}
+      const groupIds = [...new Set([...Object.keys(liveChats || {}), ...Object.keys(db.groups || {})])];
+      if (!groupIds.length) return reply('❌ لا توجد مجموعات متاحة للإذاعة.');
+
+      await reply(`👑 جاري إرسال *إذاعة المطور الرسمية* إلى *${groupIds.length}* مجموعة...`);
+      let sent = 0;
+      let failed = 0;
+      const caption = cleanText ? formatDeveloperBroadcast(cleanText) : formatDeveloperBroadcast('📢 رسالة مرئية من مطور البوت');
+
+      for (const gid of groupIds) {
+        try {
+          let mentions;
+          if (mentionAll) {
+            const parts = liveChats?.[gid]?.participants || [];
+            mentions = parts.map(p => p.id).filter(Boolean);
+          }
+          if (media?.buffer) {
+            if (media.type === 'imageMessage') {
+              await sock.sendMessage(gid, { image: media.buffer, caption, ...(mentions ? { mentions } : {}) });
+            } else if (media.type === 'videoMessage') {
+              await sock.sendMessage(gid, { video: media.buffer, caption, ...(mentions ? { mentions } : {}) });
+            } else if (media.type === 'audioMessage') {
+              await sock.sendMessage(gid, { audio: media.buffer, mimetype: media.mime || 'audio/mpeg', ptt: false });
+            } else if (media.type === 'stickerMessage') {
+              await sock.sendMessage(gid, { sticker: media.buffer });
+            }
+          } else {
+            const payload = buildDeveloperBroadcastPayload(cleanText, mentions ? { mentions } : {});
+            await sock.sendMessage(gid, payload);
+          }
+          sent++;
+          await new Promise(r => setTimeout(r, 900));
+        } catch {
+          failed++;
+        }
+      }
+      return reply(`✅ *اكتملت إذاعة المطور الرسمية!*\n📤 تم الإرسال: *${sent}* مجموعة${failed ? `\n⚠️ تعذر: *${failed}*` : ''}`);
     }
   },
 

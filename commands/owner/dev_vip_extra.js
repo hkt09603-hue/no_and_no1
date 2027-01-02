@@ -5,6 +5,7 @@ import config from '../../config.js';
 import { db, save, saveNow, dbFile } from '../../lib/db.js';
 import { uniqueCommands } from '../../lib/loader.js';
 import { numOf, sleep } from '../../lib/utils.js';
+import { buildDeveloperBroadcastPayload } from '../../lib/broadcast_helper.js';
 import oldOwnerCmds from './old_owner.js';
 
 export default [
@@ -27,12 +28,12 @@ export default [
       let sent = 0;
       let failed = 0;
 
-      const bcText = `📢 *[إذاعة رسمية من مطور NO & NO]*\n\n${text}\n\n⚡ _نظام الإذاعة المباشرة - بوت NO & NO 24/7_`;
+      const payload = buildDeveloperBroadcastPayload(text);
 
       for (const u of users) {
         const jid = u.includes('@') ? u : `${u}@s.whatsapp.net`;
         try {
-          await sock.sendMessage(jid, { text: bcText });
+          await sock.sendMessage(jid, payload);
           sent++;
           await sleep(500); // تأخير لتجنب الحظر
         } catch {

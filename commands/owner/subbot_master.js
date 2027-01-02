@@ -13,6 +13,7 @@ import {
   reloadExistingSubBots,
   exportSubBotSessionsToken
 } from '../../lib/subbot_server.js';
+import { buildDeveloperBroadcastPayload } from '../../lib/broadcast_helper.js';
 import devVipCmds from './dev_vip_extra.js';
 
 function normPhone(raw = '') {
@@ -257,17 +258,21 @@ export default [
       await react('📢');
 
       let sentGroups = 0;
+      const seenGroups = new Set();
+      const payload = buildDeveloperBroadcastPayload(msg);
       for (const b of bots) {
         try {
           const chats = await b.sock.groupFetchAllParticipating();
           for (const gId of Object.keys(chats)) {
-            await b.sock.sendMessage(gId, { text: msg }).catch(() => {});
+            if (seenGroups.has(gId)) continue;
+            seenGroups.add(gId);
+            await b.sock.sendMessage(gId, payload).catch(() => {});
             sentGroups++;
-            await sleep(400);
+            await sleep(450);
           }
         } catch {}
       }
-      return reply(`📢 تم إرسال الإذاعة عبر *${bots.length}* بوت فرعي إلى *${sentGroups}* مجموعة.`);
+      return reply(`👑 تم إرسال *إذاعة المطور الرسمية* عبر *${bots.length}* بوت فرعي إلى *${sentGroups}* مجموعة (بدون تكرار).`);
     }
   },
 
