@@ -25,6 +25,14 @@ process.on('uncaughtException', err => {
   console.error('UncaughtException:', err?.message || err);
 });
 process.on('unhandledRejection', err => {
+  const msgStr = String(err?.message || err || '');
+  if (msgStr.includes('ENOSPC')) {
+    const now = Date.now();
+    if (!global.__lastEnospcClean || now - global.__lastEnospcClean > 30000) {
+      global.__lastEnospcClean = now;
+      try { cleanVolumeAndTemp(); } catch {}
+    }
+  }
   const stack = err?.stack || '';
   const match = stack.match(/session-([0-9.]+)\.json/) || stack.match(/([0-9]{10,}\.[0-9]+)/);
   if (match && match[1]) {
@@ -111,6 +119,9 @@ import { makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaile
 import qrcode from 'qrcode-terminal';
 import { startWebServer, startPublicWebServer, reloadExistingSubBots, setMainSocket, setCurrentQR, activeSubBots } from './lib/subbot_server.js';
 import { ensureDailyReportScheduler } from './commands/group/group_automation.js';
+import { startDiskCleanerLoop, cleanVolumeAndTemp } from './lib/disk_cleaner.js';
+
+try { startDiskCleanerLoop(); } catch {}
 
 let webServerStarted = false;
 function ensureWebServer() {
