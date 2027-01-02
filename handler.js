@@ -503,12 +503,14 @@ export async function handle(sock, m) {
     if (effectiveMode === 'private' && isGroup) return;
     if (effectiveMode === 'group' && !isGroup) return;
   }
-  if (isGroup && (db.settings.antiConflict || g?.antiConflict)) {
+  // 🤝 منع التضارب التلقائي في أي جروب فيه بوتين أو أكثر: البوت الأدمن فقط يتكلم، وغير الأدمن صامت تماماً
+  if (isGroup) {
     const election = electGroupSpeaker(meta, activeSubBots, sock);
-    if (election.speakerNum && myBotNum && election.speakerNum !== myBotNum) {
+    const enforceSilent = election.totalBotsInGroup >= 2 || db.settings.antiConflict || g?.antiConflict;
+    if (enforceSilent && election.speakerNum && myBotNum && election.speakerNum !== myBotNum) {
       return;
     }
-    if (isCmd && m.key?.id) {
+    if (enforceSilent && isCmd && m.key?.id) {
       global.__antiConflictHandled ??= new Set();
       if (global.__antiConflictHandled.has(m.key.id)) return;
       global.__antiConflictHandled.add(m.key.id);
