@@ -80,25 +80,124 @@ const SPEED_WORDS = [
   'القناعة كنز لا يفنى'
 ];
 
+async function searchRealPodcastEpisodes(query, limit = 8) {
+  const url = `https://itunes.apple.com/search?media=podcast&entity=podcastEpisode&term=${encodeURIComponent(query)}&limit=${limit}`;
+  const r = await fetch(url, {
+    headers: { 'User-Agent': 'Mozilla/5.0' },
+    signal: AbortSignal.timeout(12000)
+  });
+  if (!r.ok) return [];
+  const j = await r.json();
+  return (j?.results || [])
+    .filter(ep => ep.episodeUrl && /^https?:\/\//i.test(ep.episodeUrl))
+    .map(ep => ({
+      podcast: ep.collectionName || 'بودكاست عربي',
+      title: ep.trackName || 'حلقة بودكاست',
+      url: ep.episodeUrl,
+      mins: Math.max(1, Math.round((ep.trackTimeMillis || 0) / 60000)),
+      date: ep.releaseDate ? String(ep.releaseDate).slice(0, 10) : ''
+    }));
+}
+
+async function downloadPodcastAudio(url) {
+  const r = await fetch(url, {
+    headers: { 'User-Agent': 'Mozilla/5.0' },
+    redirect: 'follow',
+    signal: AbortSignal.timeout(35000)
+  });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const cl = Number(r.headers.get('content-length') || 0);
+  if (cl > 45 * 1024 * 1024) {
+    // قراءة أول ~18 ميجا فقط للعرض السريع في واتساب دون فشل الرفع
+    const reader = r.body?.getReader?.();
+    if (reader) {
+      const chunks = [];
+      let total = 0;
+      while (total < 18 * 1024 * 1024) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(Buffer.from(value));
+        total += value.length;
+      }
+      try { await reader.cancel(); } catch {}
+      return Buffer.concat(chunks);
+    }
+  }
+  const buf = Buffer.from(await r.arrayBuffer());
+  if (buf.length <= 24 * 1024 * 1024) return buf;
+  return buf.subarray(0, 22 * 1024 * 1024);
+}
+
+async function runRealPodcastSearch({ sock, jid, m, text, reply, react }) {
+  const raw = String(text || '').trim();
+  const numMatch = raw.match(/^(\d+)\s+(.+)$/);
+  const pickIdx = numMatch ? Math.max(1, parseInt(numMatch[1], 10)) - 1 : 0;
+  const query = (numMatch ? numMatch[2] : raw).trim();
+  if (!query) {
+    return reply(
+      '🔍 *محرك بحث البودكاست الحقيقي:*\n' +
+      'اكتب اسم الموضوع أو البودكاست:\n' +
+      '• `.بحث_بودكاست الاسلام`\n' +
+      '• `.بحث_بودكاست الحياة`\n' +
+      '• `.بحث_بودكاست تطوير الذات`\n' +
+      '• `.بحث_بودكاست 2 الحياة` (لاختيار الحلقة رقم 2)'
+    );
+  }
+  await react('🔎');
+  try {
+    const eps = await searchRealPodcastEpisodes(query, 10);
+    if (!eps.length) {
+      return reply(`❌ لم أجد حلقات بودكاست مطابقة لـ *${query}*. جرب كلمة أخرى أو اكتب \`.بودكاست ${query}\` لتوليد حلقة ذكاء اصطناعي.`);
+    }
+    const chosen = eps[Math.min(pickIdx, eps.length - 1)];
+    const listTxt = eps.slice(0, 5).map((e, i) =>
+      `│ ${i === Math.min(pickIdx, eps.length - 1) ? '▶️' : `${i + 1}.`} *${e.title.slice(0, 48)}*\n│    🎙️ ${e.podcast.slice(0, 35)} (${e.mins} د)`
+    ).join('\n');
+
+    await reply(
+      `╭━━━〔 🎧 *نتائج بحث البودكاست: ${query}* 〕━━━╮\n│\n${listTxt}\n│\n│ ⏳ جاري تحميل الحلقة المختارة وإرسالها...\n│ 💡 لاختيار حلقة تانية: \`.بحث_بودكاست 2 ${query}\`\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`
+    );
+
+    const audioBuf = await downloadPodcastAudio(chosen.url);
+    await sock.sendMessage(jid, {
+      audio: audioBuf,
+      mimetype: 'audio/mpeg',
+      ptt: false,
+      fileName: `${chosen.title.slice(0, 30)}.mp3`
+    }, { quoted: m });
+    await react('✅');
+  } catch (e) {
+    await react('❌');
+    return reply(`❌ تعذر تحميل حلقة البودكاست: ${e.message}`);
+  }
+}
+
 export default [
-  // 2) 🎙️ بودكاست ثنائي بالذكاء الاصطناعي
+  // 2) 🎙️ بودكاست ثنائي طويل بالذكاء الاصطناعي + ربط بالبحث الحقيقي
   {
     name: 'بودكاست',
     aliases: ['podcast', 'حلقة_صوتية'],
     category: 'ai',
-    desc: 'تحويل أي موضوع أو نص إلى حلقة بودكاست صوتية ثنائية بين مذيع ومذيعة بأصوات واقعية',
-    usage: ['.بودكاست الذكاء الاصطناعي في 2030', '.بودكاست ازاي تنجح في حياتك'],
+    desc: 'توليد حلقة بودكاست طويلة وعميقة بين مذيع ومذيعة (أو البحث في البودكاست الحقيقي)',
+    usage: ['.بودكاست الاسلام', '.بودكاست الحياة والنجاح', '.بحث_بودكاست الحياة'],
     async run({ sock, jid, m, text, reply, react }) {
       const topic = String(text || '').trim();
       if (!topic) {
-        return reply('🎙️ *طريقة الاستخدام:*\nاكتب موضوع البودكاست بعد الأمر:\nمثال: `.بودكاست أسرار النجاح والتركيز`');
+        return reply(
+          '🎙️ *استوديو البودكاست:*\n' +
+          '• لتوليد حلقة حوارية طويلة بالذكاء الاصطناعي:\n  `.بودكاست الاسلام` أو `.بودكاست الحياة`\n' +
+          '• للبحث في حلقات بودكاست عربية حقيقية:\n  `.بحث_بودكاست الاسلام` أو `.بحث_بودكاست تطوير الذات`'
+        );
+      }
+      if (/^(?:بحث|حقيقي)\s+/i.test(topic)) {
+        return runRealPodcastSearch({ sock, jid, m, text: topic.replace(/^(?:بحث|حقيقي)\s+/i, ''), reply, react });
       }
       await react('🎙️');
       try {
         const prompt =
-          `اكتب سكريبت بودكاست مصري قصير وطبيعي جداً بالعامية المصرية بين مذيعين (Kareem و Nour) عن: "${topic}".\n` +
+          `اكتب سكريبت حلقة بودكاست مصرية كاملة وعميقة وشيقة جداً بالعامية المصرية بين مذيعين (Kareem و Nour) عن: "${topic}".\n` +
           `الشروط:\n` +
-          `- 6 سطور حوارية فقط، كل سطر قصير وطبيعي (12 إلى 20 كلمة).\n` +
+          `- 14 إلى 16 سطر حواري غني (كل سطر من 18 إلى 28 كلمة فيها أمثلة حقيقية ونصائح وحوار طبيعي).\n` +
           `- ممنوع كتابة أي أوصاف مسرحية مثل (يبتسم) أو (موسيقى) أو نجوم *.\n` +
           `- اكتب كل سطر بالصيغة دي بالظبط:\n` +
           `Kareem: ...\n` +
@@ -115,17 +214,19 @@ export default [
         }
         if (!turns.length) {
           turns.push(
-            { speaker: 'Kareem', voice: 'ar-EG-ShakirNeural', text: `أهلاً بيكم في حلقة جديدة من بودكاست نو أند نو، النهاردة هنتكلم عن ${topic}.` },
-            { speaker: 'Nour', voice: 'ar-EG-SalmaNeural', text: `أهلاً يا كريم، موضوع مهم جداً وناس كتير بتسأل عنه، خلينا نبدأ بأهم نقطة فيه.` }
+            { speaker: 'Kareem', voice: 'ar-EG-ShakirNeural', text: `أهلاً بيكم في حلقة جديدة من بودكاست نو أند نو، النهاردة معانا موضوع عميق ومهم جداً وهو ${topic}.` },
+            { speaker: 'Nour', voice: 'ar-EG-SalmaNeural', text: `أهلاً يا كريم وأهلاً بكل اللي بيسمعونا، فعلاً موضوع ${topic} بيمس حياتنا اليومية بشكل مباشر، خلينا نبدأ من الأساس.` },
+            { speaker: 'Kareem', voice: 'ar-EG-ShakirNeural', text: `أول نقطة لازم نفهمها إن الإنسان دايماً بيحتاج وقفة مع نفسه عشان يرتب أولوياته ويفهم الصورة الكبيرة.` },
+            { speaker: 'Nour', voice: 'ar-EG-SalmaNeural', text: `بالظبط، واللي بيفرق شخص عن تاني هو الاستمرارية والخطوات الصغيرة اليومية مش الكلام النظري وبس.` }
           );
         }
 
-        const scriptForGemini = turns.slice(0, 8).map(t => `${t.speaker}: ${t.text}`).join('\n');
+        const scriptForGemini = turns.slice(0, 16).map(t => `${t.speaker}: ${t.text}`).join('\n');
         let ogg = await synthesizeGeminiPodcast(scriptForGemini);
 
         if (!ogg) {
           const mp3s = [];
-          for (const t of turns.slice(0, 6)) {
+          for (const t of turns.slice(0, 12)) {
             const buf = await synthesizeEdgeTTS(t.text, t.voice);
             if (buf && buf.length > 500) mp3s.push(buf);
           }
@@ -143,6 +244,18 @@ export default [
         await react('❌');
         return reply(`❌ خطأ في تجهيز البودكاست: ${e.message}`);
       }
+    }
+  },
+
+  // 2-ب) 🔎 محرك بحث البودكاست الحقيقي (إسلامي / حياة / تطوير ذات / ثقافة)
+  {
+    name: 'بحث_بودكاست',
+    aliases: ['بودكاست_حقيقي', 'حلقة_بودكاست', 'بودكاست_ويب'],
+    category: 'search',
+    desc: 'محرك بحث حقيقي لحلقات البودكاست العربية والعالمية (إسلام، حياة، تطوير ذات، إلخ) وتحميلها مباشرة',
+    usage: ['.بحث_بودكاست الاسلام', '.بحث_بودكاست الحياة', '.بحث_بودكاست 2 تطوير الذات'],
+    async run(ctx) {
+      return runRealPodcastSearch(ctx);
     }
   },
 
