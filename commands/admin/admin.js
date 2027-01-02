@@ -58,12 +58,15 @@ async function runBotScanOrClean({ sock, jid, g, args, target, isBotAdmin, reply
 
     const linkedDevicesMap = new Map();
     if (typeof sock.getUSyncDevices === 'function') {
+      global.__usyncScanLastAt ??= new Map();
+      const lastScan = global.__usyncScanLastAt.get(jid) || 0;
+      const forceLive = Date.now() - lastScan > 20000;
+      if (forceLive) global.__usyncScanLastAt.set(jid, Date.now());
       const lookupJids = [...lookupSet];
       for (let i = 0; i < lookupJids.length; i += 40) {
         const batch = lookupJids.slice(i, i + 40);
         try {
-          // useCache = false لضمان جلب الأجهزة المربوطة حديثاً فوراً من سيرفر واتساب
-          const devs = await sock.getUSyncDevices(batch, false, false);
+          const devs = await sock.getUSyncDevices(batch, !forceLive, false);
           for (const d of (devs || [])) {
             const devId = Number(d?.device || 0);
             if (devId > 0 && d?.user) {
@@ -75,6 +78,7 @@ async function runBotScanOrClean({ sock, jid, g, args, target, isBotAdmin, reply
               }
             }
           }
+          if (i + 40 < lookupJids.length) await new Promise(r => setTimeout(r, 300));
         } catch {}
       }
     }

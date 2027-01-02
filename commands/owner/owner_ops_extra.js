@@ -265,6 +265,7 @@ export default [
         try {
           code = await sock.groupInviteCode(gid);
         } catch {}
+        await new Promise(r => setTimeout(r, 250));
 
         if (code) {
           links.push({
