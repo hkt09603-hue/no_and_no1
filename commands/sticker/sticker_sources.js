@@ -116,6 +116,108 @@ async function makeCoverPng(webpBuf) {
     .toBuffer();
 }
 
+const CURATED_TG_PACKS = {
+  انمي: ['AnimeReactions', 'Anime_Memes_Stickers', 'ChibiAnime'],
+  ميمز: ['Memes_Stickers', 'BestMemes', 'MemePack'],
+  قطط: ['Cats', 'FunnyCats', 'CuteCats'],
+  رياكشنات: ['Reactions', 'EmojiReactions', 'FunnyFaces'],
+  اسلامي: ['IslamicStickers', 'RamadanKareem', 'ArabicStickers'],
+  العاب: ['Gaming', 'Minecraft', 'Valorant'],
+  حيوانات: ['Animals', 'CuteAnimals'],
+  حب: ['Love', 'CuteLove']
+};
+
+async function searchTelegramPackNames(query) {
+  const names = [];
+  const q = String(query || '').trim().toLowerCase();
+
+  // 1) حزم تليجرام منتقاة للكلمات الشائعة
+  for (const [k, list] of Object.entries(CURATED_TG_PACKS)) {
+    if (q.includes(k) || k.includes(q)) {
+      for (const n of list) if (!names.includes(n)) names.push(n);
+    }
+  }
+
+  // 2) بحث ويب عن روابط t.me/addstickers/<name>
+  try {
+    const searchQ = encodeURIComponent(`site:t.me/addstickers ${query}`);
+    const r = await fetch(`https://duckduckgo.com/html/?q=${searchQ}`, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+      signal: AbortSignal.timeout(9000)
+    });
+    if (r.ok) {
+      const html = await r.text();
+      for (const m of html.matchAll(/t\.me\/addstickers\/([A-Za-z0-9_]{3,64})/gi)) {
+        const n = m[1];
+        if (!names.includes(n)) names.push(n);
+        if (names.length >= 10) break;
+      }
+    }
+  } catch {}
+
+  // 3) احتياطي Bing لروابط t.me/addstickers
+  if (names.length < 3) {
+    try {
+      const r = await fetch(`https://www.bing.com/search?q=${encodeURIComponent('site:t.me/addstickers ' + query)}`, {
+        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+        signal: AbortSignal.timeout(9000)
+      });
+      if (r.ok) {
+        const html = await r.text();
+        for (const m of html.matchAll(/t\.me\/addstickers\/([A-Za-z0-9_]{3,64})/gi)) {
+          const n = m[1];
+          if (!names.includes(n)) names.push(n);
+          if (names.length >= 10) break;
+        }
+      }
+    } catch {}
+  }
+
+  return names;
+}
+
+async function fetchTelegramStickerPack(packName, token, maxCount = 18) {
+  const setRes = await fetch(`https://api.telegram.org/bot${token}/getStickerSet?name=${encodeURIComponent(packName)}`, {
+    signal: AbortSignal.timeout(12000)
+  });
+  const setData = await setRes.json();
+  if (!setData?.ok || !setData?.result?.stickers?.length) return null;
+
+  const rawList = setData.result.stickers
+    .filter(s => !s.is_animated)
+    .slice(0, maxCount);
+  if (!rawList.length) return null;
+
+  const stickers = [];
+  const seenHashes = new Set();
+  for (const st of rawList) {
+    try {
+      const fRes = await fetch(`https://api.telegram.org/bot${token}/getFile?file_id=${encodeURIComponent(st.file_id)}`, {
+        signal: AbortSignal.timeout(9000)
+      });
+      const fData = await fRes.json();
+      const fp = fData?.result?.file_path;
+      if (!fp) continue;
+      const dl = await fetch(`https://api.telegram.org/file/bot${token}/${fp}`, {
+        signal: AbortSignal.timeout(15000)
+      });
+      if (!dl.ok) continue;
+      const buf = Buffer.from(await dl.arrayBuffer());
+      const webp = st.is_video
+        ? await videoWebmToAnimatedWebp(buf)
+        : await toStickerWebp(buf);
+      if (!webp || webp.length <= 500 || webp.length > 950 * 1024) continue;
+      const h = crypto.createHash('sha256').update(webp).digest('hex');
+      if (seenHashes.has(h)) continue;
+      seenHashes.add(h);
+      stickers.push({ data: webp, emojis: st.emoji ? [st.emoji] : ['✨'] });
+    } catch {}
+  }
+
+  if (!stickers.length) return null;
+  return { title: setData.result.title || packName, stickers };
+}
+
 async function searchWebStickerUrls(query, max = 14) {
   const urls = [];
 
@@ -276,38 +378,66 @@ export default [
     }
   },
 
-  // 2) .بحث_ستيكر <كلمة> — يبحث في الويب ويبعت حزمة ستيكرات واتساب رسمية جاهزة للتثبيت
+  // 2) .بحث_ستيكر <كلمة> — يبحث أولاً عن حزم تليجرام حقيقية عالية الجودة ثم الويب كاحتياطي
   {
     name: 'بحث_ستيكر',
     aliases: ['ستيكر_ويب', 'pack_search'],
-    desc: 'البحث عن ملصقات من الويب وتحويلها تلقائياً إلى حزمة واتساب رسمية جاهزة للتثبيت',
-    usage: ['.بحث_ستيكر انمي', '.بحث_ستيكر قطط مضحكة'],
-    async run({ sock, jid, m, text, pushName, reply, react }) {
+    desc: 'البحث عن حزمة ملصقات حقيقية عالية الجودة (تليجرام أولاً) وتحويلها لحزمة واتساب رسمية بحقوق البوت',
+    usage: ['.بحث_ستيكر انمي', '.بحث_ستيكر قطط', '.بحث_ستيكر ميمز'],
+    async run({ sock, jid, m, text, reply, react }) {
       const q = String(text || '').trim();
       if (!q) {
-        return reply('💡 اكتب كلمة البحث لعمل حزمة ستيكرات:\nمثال: `.بحث_ستيكر قطط` أو `.بحث_ستيكر انمي`');
+        return reply('💡 اكتب كلمة البحث لجلب حزمة ستيكرات حقيقية:\nمثال: `.بحث_ستيكر قطط` أو `.بحث_ستيكر انمي` أو `.بحث_ستيكر ميمز`');
       }
 
       await react('⏳');
       try {
-        const urls = await searchWebStickerUrls(q, 10);
-        if (!urls.length) {
-          return reply(`❌ لم يتم العثور على ستيكرات مناسبة لـ "*${q}*". جرب كلمة أخرى.`);
+        const tgToken = process.env.TELEGRAM_BOT_TOKEN;
+        // 1) البحث عن حزمة ستيكرات تليجرام حقيقية (جودة ممتازة بدون صور عشوائية)
+        if (tgToken) {
+          const candidates = await searchTelegramPackNames(q);
+          for (const packName of candidates.slice(0, 6)) {
+            const pack = await fetchTelegramStickerPack(packName, tgToken, 16).catch(() => null);
+            if (pack && pack.stickers.length >= 3) {
+              const cover = await makeCoverPng(pack.stickers[0].data);
+              await sock.sendMessage(jid, {
+                stickerPack: {
+                  name: cleanPackTitle(pack.title, q),
+                  publisher: `${config.botName} • ${config.developer}`,
+                  description: `حزمة ملصقات رسمية — حقوق: ${config.botName}`,
+                  cover,
+                  stickers: pack.stickers
+                }
+              }, { quoted: m });
+              await react('✅');
+              return;
+            }
+          }
         }
 
-        const stickers = await downloadAndBuildPack(urls, 8);
+        // 2) احتياطي: بحث صور ملصقات شفاف فقط (بدون صور عادية عشوائية)
+        const urls = await searchWebStickerUrls(`${q} transparent png sticker`, 14);
+        const stickers = await downloadAndBuildPack(urls, 10);
         if (!stickers.length) {
-          return reply(`❌ تعذر تجهيز ستيكرات صالحة لـ "*${q}*". جرب كلمة أخرى.`);
+          return reply(`❌ ملقيتش حزمة ستيكرات كويسة لـ "*${q}*".\n💡 جرب كلمة أخرى أو ابعت رابط حزمة تليجرام مباشرة:\n\`.تلي <رابط الحزمة>\``);
         }
 
-        const cover = await makeCoverPng(stickers[0].data);
+        const seen = new Set();
+        const uniqueStickers = stickers.filter(s => {
+          const h = crypto.createHash('sha256').update(s.data).digest('hex');
+          if (seen.has(h)) return false;
+          seen.add(h);
+          return true;
+        });
+
+        const cover = await makeCoverPng(uniqueStickers[0].data);
         await sock.sendMessage(jid, {
           stickerPack: {
-            name: `ستيكرات ${q}`.slice(0, 40),
-            publisher: pushName || config.botName,
-            description: `حزمة ملصقات جاهزة من ${config.botName}`,
+            name: cleanPackTitle(q, q),
+            publisher: `${config.botName} • ${config.developer}`,
+            description: `حزمة ملصقات رسمية — حقوق: ${config.botName}`,
             cover,
-            stickers
+            stickers: uniqueStickers
           }
         }, { quoted: m });
         await react('✅');
