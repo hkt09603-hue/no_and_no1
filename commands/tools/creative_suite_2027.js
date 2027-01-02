@@ -15,7 +15,7 @@ import ffmpegInstaller from '@ffmpeg-installer/ffmpeg';
 import { db, user, group, save, saveNow } from '../../lib/db.js';
 import { numOf, resolvePhone, randInt, execGroupParticipantAction } from '../../lib/utils.js';
 import { queryCustomAI } from '../../lib/no_ai_engine.js';
-import { synthesizeEdgeTTS } from '../../lib/tts.js';
+import { synthesizeEdgeTTS, synthesizeGeminiPodcast } from '../../lib/tts.js';
 import { games } from '../../lib/state.js';
 
 const execFileAsync = promisify(execFile);
@@ -96,37 +96,42 @@ export default [
       await react('🎙️');
       try {
         const prompt =
-          `اكتب سكريبت بودكاست مصري قصير وشيق جداً بين مذيعين (كريم ونور) عن: "${topic}".\n` +
+          `اكتب سكريبت بودكاست مصري قصير وطبيعي جداً بالعامية المصرية بين مذيعين (Kareem و Nour) عن: "${topic}".\n` +
           `الشروط:\n` +
-          `- 4 إلى 6 سطور حوارية فقط، كل سطر قصير وطبيعي (10 إلى 18 كلمة).\n` +
-          `- اكتب كل سطر بالصيغة دي بالظبط بدون أي مقدمات أو إيموجي:\n` +
-          `كريم: ...\n` +
-          `نور: ...`;
+          `- 6 سطور حوارية فقط، كل سطر قصير وطبيعي (12 إلى 20 كلمة).\n` +
+          `- ممنوع كتابة أي أوصاف مسرحية مثل (يبتسم) أو (موسيقى) أو نجوم *.\n` +
+          `- اكتب كل سطر بالصيغة دي بالظبط:\n` +
+          `Kareem: ...\n` +
+          `Nour: ...`;
         const aiRes = await queryCustomAI('podcast', prompt, null, { historyOverride: [], saveHistory: false });
         const rawText = String(aiRes?.text || '').trim();
         const turns = [];
         for (const line of rawText.split(/\r?\n/)) {
-          const m1 = line.match(/^(كريم|مذيع|host1)\s*[:：\-]\s*(.+)$/i);
-          const m2 = line.match(/^(نور|مذيعة|host2)\s*[:：\-]\s*(.+)$/i);
-          if (m1 && m1[2].trim().length > 2) turns.push({ voice: 'ar-EG-ShakirNeural', text: m1[2].trim() });
-          else if (m2 && m2[2].trim().length > 2) turns.push({ voice: 'ar-EG-SalmaNeural', text: m2[2].trim() });
+          const m1 = line.match(/^(?:Kareem|كريم|مذيع)\s*[:：\-]\s*(.+)$/i);
+          const m2 = line.match(/^(?:Nour|نور|مذيعة)\s*[:：\-]\s*(.+)$/i);
+          const cleanLine = (s) => s.replace(/[*_`()\[\]]/g, '').trim();
+          if (m1 && cleanLine(m1[1]).length > 2) turns.push({ speaker: 'Kareem', voice: 'ar-EG-ShakirNeural', text: cleanLine(m1[1]) });
+          else if (m2 && cleanLine(m2[1]).length > 2) turns.push({ speaker: 'Nour', voice: 'ar-EG-SalmaNeural', text: cleanLine(m2[1]) });
         }
         if (!turns.length) {
           turns.push(
-            { voice: 'ar-EG-ShakirNeural', text: `أهلاً بكم في حلقة جديدة من بودكاست نو أند نو، والنهاردة هنتكلم عن ${topic}.` },
-            { voice: 'ar-EG-SalmaNeural', text: `أهلاً يا كريم، موضوع مهم جداً وناس كتير بتسأل عنه، خلينا نبدأ بأهم نقطة فيه.` }
+            { speaker: 'Kareem', voice: 'ar-EG-ShakirNeural', text: `أهلاً بيكم في حلقة جديدة من بودكاست نو أند نو، النهاردة هنتكلم عن ${topic}.` },
+            { speaker: 'Nour', voice: 'ar-EG-SalmaNeural', text: `أهلاً يا كريم، موضوع مهم جداً وناس كتير بتسأل عنه، خلينا نبدأ بأهم نقطة فيه.` }
           );
         }
 
-        const mp3s = [];
-        for (const t of turns.slice(0, 6)) {
-          const buf = await synthesizeEdgeTTS(t.text, t.voice);
-          if (buf && buf.length > 500) mp3s.push(buf);
-        }
-        if (!mp3s.length) return reply('❌ تعذر توليد الصوت للبودكاست حالياً.');
+        const scriptForGemini = turns.slice(0, 8).map(t => `${t.speaker}: ${t.text}`).join('\n');
+        let ogg = await synthesizeGeminiPodcast(scriptForGemini);
 
-        const ogg = await concatMp3ToOggOpus(mp3s);
-        if (!ogg) return reply('❌ تعذر دمج مقاطع البودكاست الصوتية.');
+        if (!ogg) {
+          const mp3s = [];
+          for (const t of turns.slice(0, 6)) {
+            const buf = await synthesizeEdgeTTS(t.text, t.voice);
+            if (buf && buf.length > 500) mp3s.push(buf);
+          }
+          if (mp3s.length) ogg = await concatMp3ToOggOpus(mp3s);
+        }
+        if (!ogg) return reply('❌ تعذر توليد الصوت للبودكاست حالياً.');
 
         await sock.sendMessage(jid, {
           audio: ogg,
