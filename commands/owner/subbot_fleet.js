@@ -1,5 +1,7 @@
 import { db, save, saveNow } from '../../lib/db.js';
 import { numOf } from '../../lib/utils.js';
+import { activeSubBots } from '../../lib/subbot_server.js';
+import { electGroupSpeaker } from '../../lib/anti_conflict.js';
 
 function normPhone(p) {
   let clean = String(p || '').replace(/\D/g, '');
@@ -231,29 +233,45 @@ export default [
     aliases: ['منع_تضارب', 'anti_conflict'],
     category: 'admin',
     admin: true,
-    desc: 'منع تضارب ردود البوتات في الروم بحيث يرد بوت واحد فقط على كل أمر — للمشرفين والمطور',
-    usage: ['.منع_تضارب تشغيل', '.منع_تضارب إيقاف'],
-    async run({ g, isGroup, isOwner, args, reply, react }) {
+    desc: 'منع تضارب البوتات في الروم — البوت الأدمن فقط هو اللي هيتكلم ويرد على الأعضاء — للمشرفين والمطور',
+    usage: ['.منع_تضارب تشغيل', '.منع_تضارب إيقاف', '.منع_تضارب حالة'],
+    async run({ sock, g, meta, isGroup, isOwner, args, reply, react }) {
       const a = (args[0] || '').toLowerCase();
+      const formatElection = () => {
+        if (!isGroup || !meta) return '';
+        const el = electGroupSpeaker(meta, activeSubBots, sock);
+        const adminsTxt = el.adminBots.length
+          ? el.adminBots.map(b => `+${b.num}${b.isMain ? ' (الأساسي)' : ''}`).join('، ')
+          : 'لا يوجد بوت أدمن حالياً';
+        const membersTxt = el.memberBots.length
+          ? el.memberBots.map(b => `+${b.num}${b.isMain ? ' (الأساسي)' : ''}`).join('، ')
+          : 'لا يوجد';
+        const winnerTxt = el.speakerNum
+          ? `+${el.speakerNum} ${el.isAdminBot ? '👑 (البوت الأدمن — المتحدث الوحيد)' : '⚠️ (احتياطي لعدم وجود بوت أدمن)'}`
+          : 'غير محدد';
+        return `\n\n👑 *المتحدث المعتمد حالياً:* ${winnerTxt}\n🛡️ *البوتات الأدمن بالروم:* ${adminsTxt}\n👤 *البوتات غير الأدمن (صامتة):* ${membersTxt}`;
+      };
+
       if (isGroup && g) {
         if (['تشغيل', 'on', '1'].includes(a)) {
           g.antiConflict = true;
           saveNow();
           await react('🤝');
-          return reply('🤝 تم *تفعيل منع التضارب* في الروم — بوت واحد بس هيرد على كل أمر!');
+          return reply(`🤝 تم *تفعيل منع التضارب* في الروم!\n👑 *البوت الأدمن فقط* هو اللي هيتكلم ويرد، وباقي البوتات غير الأدمن هتكون صامتة تماماً.${formatElection()}`);
         }
         if (['إيقاف', 'ايقاف', 'off', '0'].includes(a)) {
           g.antiConflict = false;
           saveNow();
           await react('⭕');
-          return reply('⭕ تم *إيقاف منع التضارب* في الروم.');
+          return reply('⭕ تم *إيقاف منع التضارب* في الروم — كل البوتات تقدر ترد دلوقتي.');
         }
-        return reply(`🤝 حالة منع التضارب بالروم: *${g.antiConflict || db.settings.antiConflict ? 'مفعّل ✅' : 'متوقف ❌'}*\nالاستخدام: \`.منع_تضارب تشغيل\` أو \`.منع_تضارب إيقاف\``);
+        const active = Boolean(g.antiConflict || db.settings.antiConflict);
+        return reply(`🤝 حالة منع التضارب بالروم: *${active ? 'مفعّل ✅ (الأولوية للبوت الأدمن)' : 'متوقف ❌'}*\nالاستخدام: \`.منع_تضارب تشغيل\` أو \`.منع_تضارب إيقاف\`${active ? formatElection() : ''}`);
       }
       if (!isOwner) return reply('⛔ الأمر ده جوه الجروبات للمشرفين، أو في الخاص للمطور بس.');
-      if (['تشغيل', 'on', '1'].includes(a)) { db.settings.antiConflict = true; saveNow(); await react('🤝'); return reply('🤝 تم *تفعيل منع التضارب العام* — سيرد بوت واحد فقط في كل الجروبات!'); }
+      if (['تشغيل', 'on', '1'].includes(a)) { db.settings.antiConflict = true; saveNow(); await react('🤝'); return reply('🤝 تم *تفعيل منع التضارب العام* — البوت الأدمن فقط هو اللي هيتكلم في كل الجروبات!'); }
       if (['إيقاف', 'ايقاف', 'off', '0'].includes(a)) { db.settings.antiConflict = false; saveNow(); await react('⭕'); return reply('⭕ تم *إيقاف منع التضارب العام*.'); }
-      return reply(`🤝 حالة منع التضارب العام: *${db.settings.antiConflict ? 'مفعّل ✅' : 'متوقف ❌'}*`);
+      return reply(`🤝 حالة منع التضارب العام: *${db.settings.antiConflict ? 'مفعّل ✅ (الأولوية للبوت الأدمن)' : 'متوقف ❌'}*`);
     }
   },
   {

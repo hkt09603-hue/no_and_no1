@@ -15,6 +15,8 @@ import { getActiveTheme, getThemeBanner, getFixedBannerMedia, getFixedBannerBuff
 import { sendMainMenuWithSections, sendSectionMenuWithCommands, sendChannelUrlReply } from './lib/interactive.js';
 import { containsHeavyProfanity } from './lib/profanity_filter.js';
 import { queryCustomAI } from './lib/no_ai_engine.js';
+import { activeSubBots } from './lib/subbot_server.js';
+import { electGroupSpeaker } from './lib/anti_conflict.js';
 
 let _cachedBotPtvBuf = null;
 function getBotPtvBuffer() {
@@ -501,11 +503,17 @@ export async function handle(sock, m) {
     if (effectiveMode === 'private' && isGroup) return;
     if (effectiveMode === 'group' && !isGroup) return;
   }
-  if (isGroup && isCmd && (db.settings.antiConflict || g?.antiConflict) && m.key?.id) {
-    global.__antiConflictHandled ??= new Set();
-    if (global.__antiConflictHandled.has(m.key.id)) return;
-    global.__antiConflictHandled.add(m.key.id);
-    setTimeout(() => global.__antiConflictHandled.delete(m.key.id), 10000);
+  if (isGroup && (db.settings.antiConflict || g?.antiConflict)) {
+    const election = electGroupSpeaker(meta, activeSubBots, sock);
+    if (election.speakerNum && myBotNum && election.speakerNum !== myBotNum) {
+      return;
+    }
+    if (isCmd && m.key?.id) {
+      global.__antiConflictHandled ??= new Set();
+      if (global.__antiConflictHandled.has(m.key.id)) return;
+      global.__antiConflictHandled.add(m.key.id);
+      setTimeout(() => global.__antiConflictHandled.delete(m.key.id), 10000);
+    }
   }
 
   const ci = getCI(m.message);

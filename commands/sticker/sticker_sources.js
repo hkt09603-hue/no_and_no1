@@ -104,7 +104,7 @@ async function toStickerWebp(buf) {
 
 async function makeCoverPng(webpBuf) {
   return sharp(webpBuf)
-    .resize(96, 96, {
+    .resize(252, 252, {
       fit: 'contain',
       background: { r: 0, g: 0, b: 0, alpha: 0 }
     })
