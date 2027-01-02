@@ -7,6 +7,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import crypto from 'crypto';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import sharp from 'sharp';
@@ -222,6 +223,7 @@ export default [
         }
 
         const stickers = [];
+        const seenHashes = new Set();
         for (const st of rawList) {
           try {
             const fRes = await fetch(`https://api.telegram.org/bot${token}/getFile?file_id=${encodeURIComponent(st.file_id)}`, {
@@ -240,9 +242,12 @@ export default [
               ? await videoWebmToAnimatedWebp(buf)
               : await toStickerWebp(buf);
 
-            if (webp && webp.length > 500 && webp.length <= 950 * 1024) {
-              stickers.push({ data: webp, emojis: st.emoji ? [st.emoji] : ['✨'] });
-            }
+            if (!webp || webp.length <= 500 || webp.length > 950 * 1024) continue;
+            // منع تكرار نفس الستيكر (Baileys 7.4 يرفض الحزمة لو فيها ستيكرين متطابقين)
+            const h = crypto.createHash('sha256').update(webp).digest('hex');
+            if (seenHashes.has(h)) continue;
+            seenHashes.add(h);
+            stickers.push({ data: webp, emojis: st.emoji ? [st.emoji] : ['✨'] });
           } catch {}
         }
 
