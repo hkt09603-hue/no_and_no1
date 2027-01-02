@@ -124,6 +124,9 @@ async function makeCoverPng(webpBuf) {
     .toBuffer();
 }
 
+// ذاكرة تدوير نتائج البحث لكل جروب/كلمة حتى لا تتكرر نفس الحزمة في كل بحث
+const packSearchCursor = new Map();
+
 const CURATED_TG_PACKS = {
   رعب: ['HorrorStickers', 'HalloweenStickers'],
   horror: ['HorrorStickers', 'HalloweenStickers'],
@@ -299,28 +302,23 @@ async function downloadAndBuildPack(urls, limit = 8, packTitle = config.botName)
 }
 
 export default [
-  // 1) .باك_تليجرام <رابط أو اسم الحزمة>
+  // 1) .باك_تليجرام <رابط أو اسم الحزمة> [العدد]
   {
     name: 'باك_تليجرام',
     aliases: ['تلي', 'ستيكر_تلي', 'حزمة_تلي', 'حزمة_تليجرام', 'تلي_باك', 'tlpack'],
-    desc: 'سحب أي حزمة ستيكرات من تليجرام (ثابتة أو فيديو WebM متحركة) وتحويلها لحزمة واتساب رسمية بحقوق البوت',
-    usage: ['.تلي https://t.me/addstickers/Animals', '.باك_تليجرام Animals'],
-    async run({ sock, jid, m, text, reply, react }) {
+    desc: 'سحب أي حزمة ستيكرات من تليجرام (ثابتة أو فيديو WebM متحركة حتى 60 ستيكر) بحقوق NO & NO فقط',
+    usage: ['.تلي https://t.me/addstickers/Animals', '.تلي Animals 40'],
+    async run({ sock, jid, m, args, text, reply, react }) {
       const token = process.env.TELEGRAM_BOT_TOKEN;
       if (!token) {
-        return reply(
-          '🔑 *يلزم إضافة `TELEGRAM_BOT_TOKEN` في Railway لتفعيل سحب حزم تليجرام:*\n\n' +
-          '1. افتح `@BotFather` على تليجرام\n' +
-          '2. اكتب `/newbot` وأنشئ بوت مجاني في 30 ثانية\n' +
-          '3. انسخ الـ Token وضيفه في Railway باسم: `TELEGRAM_BOT_TOKEN`\n\n' +
-          '💡 *حالياً يمكنك استخدام المصدر المجاني المباشر بدون مفاتيح:*\n' +
-          '`.بحث_ستيكر انمي` أو `.حزم_جاهزة`'
-        );
+        return reply('🔑 يلزم إضافة `TELEGRAM_BOT_TOKEN` في Railway لتفعيل سحب حزم تليجرام.');
       }
 
-      const packName = parseTelegramPackName(text);
+      const rawLimit = parseInt(args?.[1], 10);
+      const maxCount = (!Number.isNaN(rawLimit) && rawLimit >= 1) ? Math.min(60, rawLimit) : 24;
+      const packName = parseTelegramPackName(args?.[0] || text);
       if (!packName) {
-        return reply('💡 ابعت رابط حزمة تليجرام أو اسمها:\nمثال: `.تلي https://t.me/addstickers/Animals`');
+        return reply('💡 ابعت رابط حزمة تليجرام أو اسمها:\nمثال: `.تلي https://t.me/addstickers/Animals`\nأو مع عدد: `.تلي Animals 40` (حتى 60 ستيكر)');
       }
 
       await react('⏳');
@@ -333,18 +331,18 @@ export default [
           return reply(`❌ تعذر العثور على حزمة تليجرام باسم: *${packName}*`);
         }
 
-        // دعم الستيكرات الثابتة (WebP/PNG) والمتحركة الفيديو (WebM)
+        const totalInSet = setData.result.stickers.length;
         const rawList = setData.result.stickers
           .filter(s => !s.is_animated)
-          .slice(0, 24);
+          .slice(0, maxCount);
 
         if (!rawList.length) {
           return reply('⚠️ هذه الحزمة كلها بصيغة TGS (Lottie). اختر حزمة ستيكرات ثابتة أو فيديو WebM.');
         }
 
+        const brandedName = cleanPackTitle(setData.result.title, packName);
         const stickers = [];
         const seenHashes = new Set();
-        const brandedName = cleanPackTitle(setData.result.title, packName);
         for (const st of rawList) {
           try {
             const fRes = await fetch(`https://api.telegram.org/bot${token}/getFile?file_id=${encodeURIComponent(st.file_id)}`, {
@@ -364,11 +362,9 @@ export default [
               : await toStickerWebp(buf);
 
             if (!rawWebp || rawWebp.length <= 500 || rawWebp.length > 950 * 1024) continue;
-            // منع تكرار نفس الستيكر (Baileys 7.4 يرفض الحزمة لو فيها ستيكرين متطابقين)
             const h = crypto.createHash('sha256').update(rawWebp).digest('hex');
             if (seenHashes.has(h)) continue;
             seenHashes.add(h);
-            // حقن حقوق البوت (EXIF) داخل كل ستيكر منفرد
             stickers.push({ data: addStickerExif(rawWebp, brandedName, BOT_PUBLISHER), emojis: st.emoji ? [st.emoji] : ['✨'] });
           } catch {}
         }
@@ -377,9 +373,7 @@ export default [
           return reply('❌ تعذر تنزيل أو تحويل أي ستيكرات من الحزمة.');
         }
 
-        // صورة غلاف PNG (نأخذ أول فريم من أول ستيكر)
         const cover = await makeCoverPng(stickers[0].data);
-
         await sock.sendMessage(jid, {
           stickerPack: {
             name: brandedName,
@@ -389,6 +383,9 @@ export default [
             stickers
           }
         }, { quoted: m });
+        if (totalInSet > maxCount) {
+          await reply(`✅ تم إرسال *${stickers.length}* ستيكر من أصل *${totalInSet}* — لسحب عدد أكبر: \`.تلي ${packName} ${Math.min(60, totalInSet)}\``);
+        }
         await react('✅');
       } catch (e) {
         await react('❌');
@@ -415,26 +412,33 @@ export default [
         // 1) البحث عن حزمة ستيكرات تليجرام حقيقية (جودة ممتازة بدون صور عشوائية)
         if (tgToken) {
           const candidates = await searchTelegramPackNames(q);
-          for (const packName of candidates.slice(0, 6)) {
-            const pack = await fetchTelegramStickerPack(packName, tgToken, 16).catch(() => null);
-            if (pack && pack.stickers.length >= 3) {
-              const brandedTitle = cleanPackTitle(q, q);
-              const stampedStickers = pack.stickers.map(s => ({
-                ...s,
-                data: addStickerExif(s.data, brandedTitle, BOT_PUBLISHER)
-              }));
-              const cover = await makeCoverPng(stampedStickers[0].data);
-              await sock.sendMessage(jid, {
-                stickerPack: {
-                  name: brandedTitle,
-                  publisher: BOT_PUBLISHER,
-                  description: `© ${BOT_NAME_ONLY}`,
-                  cover,
-                  stickers: stampedStickers
-                }
-              }, { quoted: m });
-              await react('✅');
-              return;
+          if (candidates.length) {
+            const cKey = `${jid}:${q.toLowerCase()}`;
+            const startIdx = (packSearchCursor.get(cKey) || 0) % candidates.length;
+            const rotated = [...candidates.slice(startIdx), ...candidates.slice(0, startIdx)];
+            for (let i = 0; i < Math.min(rotated.length, 6); i++) {
+              const packName = rotated[i];
+              const pack = await fetchTelegramStickerPack(packName, tgToken, 20).catch(() => null);
+              if (pack && pack.stickers.length >= 3) {
+                packSearchCursor.set(cKey, (startIdx + i + 1) % candidates.length);
+                const brandedTitle = cleanPackTitle(q, q);
+                const stampedStickers = pack.stickers.map(s => ({
+                  ...s,
+                  data: addStickerExif(s.data, brandedTitle, BOT_PUBLISHER)
+                }));
+                const cover = await makeCoverPng(stampedStickers[0].data);
+                await sock.sendMessage(jid, {
+                  stickerPack: {
+                    name: brandedTitle,
+                    publisher: BOT_PUBLISHER,
+                    description: `© ${BOT_NAME_ONLY}`,
+                    cover,
+                    stickers: stampedStickers
+                  }
+                }, { quoted: m });
+                await react('✅');
+                return;
+              }
             }
           }
         }
@@ -453,48 +457,82 @@ export default [
     }
   },
 
-  // 3) .حزم_جاهزة [القسم] — حزم جاهزة سريعة بضغطة واحدة
+  // 3) .حزم_جاهزة [القسم] — مربوطة بحزم تليجرام الحقيقية بحقوق NO & NO فقط
   {
     name: 'حزم_جاهزة',
     aliases: ['باكات_جاهزة', 'ready_packs'],
-    desc: 'عرض أو تثبيت حزم ملصقات جاهزة (انمي، ميمز، قطط، رياكشنات، اسلامي، العاب)',
-    usage: ['.حزم_جاهزة', '.حزم_جاهزة انمي', '.حزم_جاهزة ميمز'],
-    async run({ sock, jid, m, text, pushName, reply, react }) {
+    desc: 'تثبيت حزم ملصقات حقيقية جاهزة من تليجرام بحقوق NO & NO فقط',
+    usage: ['.حزم_جاهزة', '.حزم_جاهزة رعب', '.حزم_جاهزة انمي'],
+    async run({ sock, jid, m, text, reply, react }) {
       const key = String(text || '').trim().toLowerCase();
-      if (!PRESET_QUERIES[key]) {
-        const list = Object.keys(PRESET_QUERIES)
-          .map(k => `│ • \`.حزم_جاهزة ${k}\``)
-          .join('\n');
+      const availKeys = ['رعب', 'انمي', 'قطط', 'رياكشنات', 'عربي', 'حيوانات'];
+      if (!CURATED_TG_PACKS[key]) {
+        const list = availKeys.map(k => `│ • \`.حزم_جاهزة ${k}\``).join('\n');
         return reply(
-          `╭━━━〔 🎁 *حزم الملصقات الجاهزة* 〕━━━╮\n│\n${list}\n│\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯\n` +
-          `💡 أو ابحث عن أي موضوع: \`.بحث_ستيكر <الكلمة>\`\n` +
-          `✈️ أو من تليجرام: \`.باك_تليجرام <الرابط>\``
+          `╭━━━〔 🎁 *حزم الملصقات الجاهزة (${BOT_NAME_ONLY})* 〕━━━╮\n│\n${list}\n│\n╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯\n` +
+          `💡 أو ابحث عن أي موضوع (تتغير الحزمة مع كل بحث): \`.بحث_ستيكر <الكلمة>\`\n` +
+          `✈️ أو من تليجرام حتى 60 ستيكر: \`.تلي <الرابط> [العدد]\`\n` +
+          `🔏 لتحويل حقوق أي ستيكر لـ ${BOT_NAME_ONLY}: \`.حقوق_البوت\``
         );
       }
 
+      const tgToken = process.env.TELEGRAM_BOT_TOKEN;
       await react('🎁');
       try {
-        const packTitle = cleanPackTitle(`حزمة ${key}`, key);
-        const urls = await searchWebStickerUrls(PRESET_QUERIES[key], 10);
-        const stickers = await downloadAndBuildPack(urls, 8, packTitle);
-        if (!stickers.length) {
-          return reply('❌ تعذر تجهيز الحزمة حالياً، جرب مرة أخرى.');
-        }
-
-        const cover = await makeCoverPng(stickers[0].data);
-        await sock.sendMessage(jid, {
-          stickerPack: {
-            name: packTitle,
-            publisher: BOT_PUBLISHER,
-            description: `© ${BOT_NAME_ONLY}`,
-            cover,
-            stickers
+        if (tgToken) {
+          const packs = CURATED_TG_PACKS[key];
+          const cKey = `preset:${jid}:${key}`;
+          const idx = (packSearchCursor.get(cKey) || 0) % packs.length;
+          packSearchCursor.set(cKey, (idx + 1) % packs.length);
+          const pack = await fetchTelegramStickerPack(packs[idx], tgToken, 24).catch(() => null);
+          if (pack && pack.stickers.length) {
+            const brandedTitle = cleanPackTitle(key, key);
+            const stamped = pack.stickers.map(s => ({ ...s, data: addStickerExif(s.data, brandedTitle, BOT_PUBLISHER) }));
+            const cover = await makeCoverPng(stamped[0].data);
+            await sock.sendMessage(jid, {
+              stickerPack: {
+                name: brandedTitle,
+                publisher: BOT_PUBLISHER,
+                description: `© ${BOT_NAME_ONLY}`,
+                cover,
+                stickers: stamped
+              }
+            }, { quoted: m });
+            await react('✅');
+            return;
           }
-        }, { quoted: m });
-        await react('✅');
+        }
+        return reply('❌ تعذر جلب الحزمة الجاهزة حالياً، جرب مرة أخرى.');
       } catch (e) {
         await react('❌');
         return reply(`❌ خطأ في تجهيز الحزمة: ${e.message}`);
+      }
+    }
+  },
+
+  // 4) .حقوق_البوت — إزالة أي حقوق قديمة من أي ستيكر ووضع حقوق NO & NO فقط
+  {
+    name: 'حقوق_البوت',
+    aliases: ['تغيير_حقوق', 'ختم_ستيكر', 'تعديل_حقوق'],
+    desc: 'إزالة الحقوق القديمة من أي ستيكر (ثابت أو متحرك) وإعادة إرساله بحقوق NO & NO فقط',
+    usage: ['رد على أي ستيكر واكتب: .حقوق_البوت', '.حقوق_البوت اسم الحزمة'],
+    async run({ sock, jid, m, text, getMedia, reply, react }) {
+      const media = await getMedia(['stickerMessage', 'imageMessage']).catch(() => null);
+      if (!media?.buffer) {
+        return reply(`🔏 *رد على أي ستيكر (أو صورة)* واكتب: \`.حقوق_البوت\` لإزالة حقوقه القديمة ووضع حقوق *${BOT_NAME_ONLY}* فقط!`);
+      }
+      await react('🔏');
+      try {
+        const packName = cleanPackTitle(text || '', BOT_NAME_ONLY);
+        const rawWebp = media.type === 'stickerMessage'
+          ? media.buffer
+          : await toStickerWebp(media.buffer);
+        const stamped = addStickerExif(rawWebp, packName, BOT_PUBLISHER);
+        await sock.sendMessage(jid, { sticker: stamped }, { quoted: m });
+        await react('✅');
+      } catch (e) {
+        await react('❌');
+        return reply(`❌ تعذر تغيير حقوق الستيكر: ${e.message}`);
       }
     }
   }
