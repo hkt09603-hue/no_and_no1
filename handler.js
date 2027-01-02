@@ -661,7 +661,7 @@ export async function handle(sock, m) {
       global.__lastGroupCmdAt ??= {};
       global.__lastGroupCmdAt[jid] = Date.now();
     }
-    if (!m.key.fromMe && !isBotSelf && !isOwner && !isCoOwner) {
+    if (!m.key.fromMe && !isBotSelf) {
       const msgId = String(m.key?.id || '');
       const rawMsg = m.message || {};
       const mKeys = Object.keys(rawMsg);

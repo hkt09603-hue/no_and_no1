@@ -84,9 +84,8 @@ async function runBotScanOrClean({ sock, jid, g, args, target, isBotAdmin, reply
     for (const p of (meta.participants || [])) {
       const pn = resolvedPartMap.get(p.id) || numOf(p.id);
       const pidNum = numOf(p.id);
-      // نستثني البوت الحالي فقط؛ أما المالك/الفرعي فنظهرهم في الفحص مع وسم خاص ولا نطردهم أبداً
-      if (selfBotNums.has(pn) || selfBotNums.has(pidNum)) continue;
-      const isProtected = protectedNums.has(pn) || protectedNums.has(pidNum);
+      const isSelf = selfBotNums.has(pn) || selfBotNums.has(pidNum);
+      const isProtected = isSelf || protectedNums.has(pn) || protectedNums.has(pidNum);
       const info = detected[pn] || detected[pidNum];
       const linkedDevs = [...new Set([
         ...(linkedDevicesMap.get(pn) || []),
@@ -94,12 +93,15 @@ async function runBotScanOrClean({ sock, jid, g, args, target, isBotAdmin, reply
       ])];
       const hasLinked = linkedDevs.length > 0;
       const isTargeted = target && (numOf(resolvePhone(target) || target) === pn || numOf(target) === pidNum);
-      if (info || hasLinked || isTargeted) {
+      if (info || hasLinked || isTargeted || isSelf) {
         if (isKickMode && (p.admin || isProtected)) continue;
         if (isKickMode && !info && !isTargeted && !includeLinkedInKick) continue;
         const reasons = isTargeted
           ? ['تحديد يدوي من المشرف']
           : [...(info?.reasons || [])];
+        if (isSelf && !info && !hasLinked) {
+          reasons.push('البوت الفاحص الحالي');
+        }
         if (hasLinked) {
           reasons.push(`مربوط بـ ${linkedDevs.length} جهاز (${linkedDevs.map(d => ':' + d).join(', ')})`);
         }
@@ -107,11 +109,12 @@ async function runBotScanOrClean({ sock, jid, g, args, target, isBotAdmin, reply
           id: p.id,
           num: pn || pidNum,
           admin: Boolean(p.admin),
+          isSelf,
           isProtected,
           hasLinked,
           linkedCount: linkedDevs.length,
-          confirmedBot: Boolean(info),
-          kind: info?.kind === 'destructive' ? 'destructive' : (info ? 'normal' : 'linked'),
+          confirmedBot: Boolean(info || isSelf),
+          kind: info?.kind === 'destructive' ? 'destructive' : ((info || isSelf) ? 'normal' : 'linked'),
           count: info?.count || 0,
           reasons
         });
@@ -128,7 +131,7 @@ async function runBotScanOrClean({ sock, jid, g, args, target, isBotAdmin, reply
           ? '🚨 [بوت تخريب/سبام]'
           : (b.kind === 'normal' ? '🤖 [بوت مؤكد]' : '🔗 [رقم عامل ربط]');
         const role = b.admin ? ' 👑(مشرف)' : '';
-        const prot = b.isProtected ? ' 🛡️(تابع لنا)' : '';
+        const prot = b.isSelf ? ' ⚡(البوت الحالي)' : (b.isProtected ? ' 🛡️(تابع لنا)' : '');
         const statTxt = b.count > 0 ? `${b.count} رصد — ` : '';
         return `│ ${i + 1}. ${badge}${role}${prot} @${b.num}\n│    📊 ${statTxt}${b.reasons.join('، ')}`;
       }).join('\n');
