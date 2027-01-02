@@ -59,16 +59,25 @@ export default [
 
   {
     name: 'لصورة',
-    aliases: ['toimg', 'صورة_من_ملصق', 'تحويل_لصورة'],
+    aliases: ['toimg', 'صورة_من_ملصق', 'تحويل_لصورة', 'لصوره'],
     desc: 'تحويل أي ملصق ثابت إلى صورة عادية لحفظها في معرض الهاتف',
     usage: ['رد على أي ملصق واكتب: .لصورة'],
-    async run({ sock, jid, m, quoted, reply, react }) {
-      if (!quoted || !quoted.message?.stickerMessage) {
+    async run({ sock, jid, m, quoted, getMedia, reply, react }) {
+      const media = await getMedia(['stickerMessage']).catch(() => null);
+      if (!media?.buffer && !quoted?.message?.stickerMessage) {
         return reply('💡 قم بالرد على أي ملصق واكتب: *.لصورة* لتحويله لصورة عادية.');
       }
       await react('🖼️');
       try {
-        const buf = await downloadMediaMessage(quoted, 'buffer', {});
+        let buf = media?.buffer;
+        if (!buf && quoted?.message) {
+          const safeQuoted = {
+            key: quoted.key || { remoteJid: jid, id: m?.key?.id || '0' },
+            message: quoted.message
+          };
+          buf = await downloadMediaMessage(safeQuoted, 'buffer', {});
+        }
+        if (!buf) throw new Error('تعذر تحميل الملصق');
         const pngBuf = await sharp(buf).png().toBuffer();
         await sock.sendMessage(jid, {
           image: pngBuf,
@@ -76,6 +85,7 @@ export default [
         }, { quoted: m });
         await react('✅');
       } catch (e) {
+        await react('❌');
         reply(`❌ خطأ: ${e.message}`);
       }
     }
